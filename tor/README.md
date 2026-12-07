@@ -1,0 +1,22 @@
+# Moonbum – Tors utgave av VoidLink
+
+Grenen `tor` er Tors egne endringer oppå VoidLink (grenen `Integration` i hovedprosjektet TrueZhuangJia/VoidLink-previously-moonlight-zwm).
+
+## Slik henter vi oppdateringer fra VoidLink
+1. Hent `Integration` fra hovedprosjektet og flett den inn i `tor`.
+2. Løs eventuelle konflikter (hold Tors endringer små, så blir det få).
+3. Pek `voidlink-ios/KILDE` i repoet torsparhell/kal-pdabl66y til den nye committen. Da bygges appen og sendes til TestFlight.
+
+## Bygging
+Appen bygges fra repoet kal-pdabl66y (workflow `voidlink-ios.yml`), på GitHubs maskiner – aldri på Tors MacBook, fordi koden kommer utenfra.
+Bundle-ID: `no.sparhell.moonbum`, navn på hjemskjermen: «Moonbum».
+
+## Endringer
+- **Ett sveip for å bytte app:** bare venstre og høyre kant krever dobbeltsveip (der VoidLinks egne sveip ligger). Sveip opp fra bunnen virker som i andre apper. (`VoidLink/ViewControllers/StreamFrameViewController.m`)
+- **Tåler dårlig nett lenger:** strømmen venter opptil 45 sekunder (før 10) før den gir opp. Ligger som oppdatering av undermodulen i `tor/patches/`, som byggejobben legger på. Sunshine på PC-en må også vente lenger: Sunshine → Configuration → Advanced → «Ping Timeout» = 45000.
+
+## Ønskeliste (ikke laget ennå)
+- Zoom i Native Touch, der bildet følger cursoren.
+- PiP også med Metal.
+- iPhone Duo: riktig oppløsning på begge skjermene, og halv skjerm i Split View.
+- Koble til igjen automatisk etter brudd.
