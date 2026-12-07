@@ -2485,9 +2485,10 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
 
 
 #if !TARGET_OS_TV
-// Require a confirmation when streaming to activate a system gesture
+// Tor: bare venstre og høyre kant krever dobbeltsveip (der VoidLinks egne sveip til meny og verktøykasse ligger).
+// Sveip opp fra bunnen virker med ett sveip, som i andre apper, så det er lett å bytte app.
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures {
-    return UIRectEdgeAll;
+    return UIRectEdgeLeft | UIRectEdgeRight;
 }
 
 - (BOOL)prefersHomeIndicatorAutoHidden {

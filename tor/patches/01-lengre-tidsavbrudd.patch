@@ -1,0 +1,15 @@
+diff --git a/moonlight-common/moonlight-common-c/src/ControlStream.c b/moonlight-common/moonlight-common-c/src/ControlStream.c
+index ead77c9..12ebf72 100644
+--- a/moonlight-common/moonlight-common-c/src/ControlStream.c
++++ b/moonlight-common/moonlight-common-c/src/ControlStream.c
+@@ -2211,8 +2211,8 @@ int startControlStream(void) {
+         // The 3DS can take a bit longer to set up when starting fresh
+         enet_peer_timeout(peer, 2, 60000, 60000);
+ #else
+-        // Set the peer timeout to 10 seconds and limit backoff to 2x RTT
+-        enet_peer_timeout(peer, 2, 10000, 10000);
++        // Tor: vent opptil 45 sekunder på dårlig nett før strømmen gis opp (var 10)
++        enet_peer_timeout(peer, 2, 45000, 45000);
+ #endif
+     }
+     else {
