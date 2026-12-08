@@ -21,6 +21,10 @@ import UIKit
     private static var isZoomed = false
     /// Der cursoren sist var (der du sist rørte), i streamView-koordinater uten zoom.
     private static var cursor: CGPoint?
+    // Midlertidig feilsøking (Tor 9.12.2026): viser om cursoren meldes inn og om bildet flyttes.
+    private static var debugLabel: UILabel?
+    private static var cursorCount = 0
+    private static var panCount = 0
 
     private static var scrollView: UIScrollView? {
         streamView?.superview as? UIScrollView
@@ -37,12 +41,33 @@ import UIKit
             view.addSubview(button)
         }
         view.bringSubviewToFront(button)
+        let label = debugLabel ?? makeDebugLabel()
+        if label.superview !== view { label.removeFromSuperview(); view.addSubview(label) }
+        view.bringSubviewToFront(label)
         // Høyre kant, et stykke over hjørnet nede til høyre (der er det plass til høyreklikk-widgeten).
         let area = view.bounds.inset(by: view.safeAreaInsets)
         button.center = CGPoint(x: area.maxX - buttonSize / 2 - 10,
                                 y: area.maxY - buttonSize * 1.5 - 24)
+        label.frame = CGRect(x: button.frame.maxX - 220, y: button.frame.minY - 22, width: 220, height: 18)
         // Bildet kan ha blitt satt tilbake til 1× (f.eks. ved bretting); hold knappen i takt.
         if isZoomed, let scroll = scrollView, scroll.zoomScale < 1.01 { setZoomed(false) }
+    }
+
+    private static func makeDebugLabel() -> UILabel {
+        let label = UILabel()
+        label.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        label.textColor = UIColor(white: 1, alpha: 0.8)
+        label.textAlignment = .right
+        label.layer.zPosition = 1000
+        label.isUserInteractionEnabled = false
+        debugLabel = label
+        updateDebug()
+        return label
+    }
+
+    private static func updateDebug(_ extra: String = "") {
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        debugLabel?.text = "v\(version) c\(cursorCount) p\(panCount) \(extra)"
     }
 
     private static func makeButton() -> UIView {
@@ -113,8 +138,12 @@ import UIKit
     /// Kalles fra Native Touch når du rører skjermen. `point` er i streamView-koordinater.
     @objc static func cursorMoved(to point: CGPoint) {
         cursor = point
+        cursorCount += 1
         guard isZoomed, let streamView = streamView, let scroll = scrollView,
-              scroll.zoomScale > 1.01 else { return }
+              scroll.zoomScale > 1.01 else {
+            updateDebug(isZoomed ? (scrollView == nil ? "ingen scroll" : "z\(String(format: "%.2f", scrollView?.zoomScale ?? 0))") : "")
+            return
+        }
         // Bildet flyttes først når cursoren kommer nær kanten av det synlige, og bare akkurat nok.
         let viewport = scroll.bounds
         let follow = viewport.insetBy(dx: viewport.width * 0.2, dy: viewport.height * 0.2)
@@ -125,7 +154,9 @@ import UIKit
         let clamped = clampedToVideo(offset)
         if abs(clamped.x - scroll.contentOffset.x) > 0.5 || abs(clamped.y - scroll.contentOffset.y) > 0.5 {
             scroll.contentOffset = clamped
+            panCount += 1
         }
+        updateDebug(String(format: "x%.0f o%.0f", point.x, scroll.contentOffset.x))
     }
 
     // MARK: - Geometri
