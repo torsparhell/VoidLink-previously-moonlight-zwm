@@ -258,6 +258,7 @@
 		C0DE12380000000000000003 /* IMEHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE12380000000000000001 /* IMEHelper.swift */; };
 		C0DE5A1E2F80000100000012 /* CursorInertia.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5A1E2F80000100000011 /* CursorInertia.swift */; };
 		C0DE5A1E2F80000100000013 /* CursorInertia.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5A1E2F80000100000011 /* CursorInertia.swift */; };
+		C0DE5A1E2F80000100000F02 /* MoonbumZoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5A1E2F80000100000F01 /* MoonbumZoom.swift */; };
 		C0DE5A1E2F80000100000022 /* FloatingKeyboardButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5A1E2F80000100000021 /* FloatingKeyboardButton.swift */; };
 		C71A00000000000000000001 /* GamingWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C71A00000000000000000003 /* GamingWidget.swift */; };
 		C71A00000000000000000002 /* GamingWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = C71A00000000000000000003 /* GamingWidget.swift */; };
@@ -546,6 +547,7 @@
 		C0DE10000000000000000003 /* HostCardOnboarding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostCardOnboarding.swift; sourceTree = "<group>"; };
 		C0DE12380000000000000001 /* IMEHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IMEHelper.swift; sourceTree = "<group>"; };
 		C0DE5A1E2F80000100000011 /* CursorInertia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorInertia.swift; sourceTree = "<group>"; };
+		C0DE5A1E2F80000100000F01 /* MoonbumZoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoonbumZoom.swift; sourceTree = "<group>"; };
 		C0DE5A1E2F80000100000021 /* FloatingKeyboardButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingKeyboardButton.swift; sourceTree = "<group>"; };
 		C71A00000000000000000003 /* GamingWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamingWidget.swift; sourceTree = "<group>"; };
 		C893FD550000000000000012 /* USBStreamTunnel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = USBStreamTunnel.swift; sourceTree = "<group>"; };
@@ -1083,6 +1085,7 @@
 				18B317022EE67A39009B62C2 /* InertialScroller.swift */,
 				18951D1C2EBB6D2300A86E12 /* RelativeTouchGestureHandler.swift */,
 				C0DE5A1E2F80000100000021 /* FloatingKeyboardButton.swift */,
+				C0DE5A1E2F80000100000F01 /* MoonbumZoom.swift */,
 				C0DE5A1E2F80000100000011 /* CursorInertia.swift */,
 				18A765BC2ECD51FB004784AA /* ControllerUtil.swift */,
 				A1C0DE002FBC000100000001 /* ControllerNavigator.swift */,
@@ -1697,6 +1700,7 @@
 				97E20DE02E2164A9000D5DCA /* FrameQueue.m in Sources */,
 				18951D1D2EBB6D2300A86E12 /* RelativeTouchGestureHandler.swift in Sources */,
 				C0DE5A1E2F80000100000022 /* FloatingKeyboardButton.swift in Sources */,
+				C0DE5A1E2F80000100000F02 /* MoonbumZoom.swift in Sources */,
 				C0DE5A1E2F80000100000012 /* CursorInertia.swift in Sources */,
 				97E20DE12E2164A9000D5DCA /* FloatBuffer.m in Sources */,
 				18FCADAF2ECAC23200787A96 /* PencilHandler.swift in Sources */,

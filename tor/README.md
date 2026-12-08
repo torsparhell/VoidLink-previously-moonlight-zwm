@@ -17,9 +17,9 @@ Bundle-ID: `no.sparhell.moonbum`, navn på hjemskjermen: «Moonbum».
 
 - **Fast retning per skjerm (iPhone Duo):** indre skjerm alltid liggende, ytre skjerm alltid stående. Snur seg aldri ved vipping. (`AppDelegate.m`, `SceneDelegate.m`)
 - **Bare Native Touch:** alle profiler bruker Native Touch, og de andre styringene kan ikke velges. (`OSCProfile.m`, `SettingsSwiftUI.swift`)
+- **Zoom-knapp (som i Moonlight):** fast knapp på høyre kant, over hjørnet nede til høyre. Trykk = 2× zoom; bildet glir etter cursoren (siste berøring) når den nærmer seg kanten. Trykk igjen = ut. (`VoidLink/Input/MoonbumZoom.swift`, kroker i `NativeTouchHandler.m` og `StreamFrameViewController.m`)
 
 ## Ønskeliste (ikke laget ennå)
-- Zoom i Native Touch, der bildet følger cursoren.
 - PiP også med Metal.
 - iPhone Duo: riktig oppløsning på begge skjermene, og halv skjerm i Split View.
 - Koble til igjen automatisk etter brudd.

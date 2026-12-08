@@ -1247,6 +1247,8 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
 - (void)bringFloatingKeyboardButtonToFront {
 #if !TARGET_OS_TV
     if (_floatingKeyboardButton.superview == self.view) [self.view bringSubviewToFront:_floatingKeyboardButton];
+    // Tor (Moonbum): zoom-knappen, alltid synlig og øverst.
+    if (_oscProfile.touchMode == TouchModeNative) [MoonbumZoom attachTo:self.view streamView:_streamView];
 #endif
 }
 

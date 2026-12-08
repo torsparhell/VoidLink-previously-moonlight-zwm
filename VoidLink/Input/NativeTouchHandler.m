@@ -242,6 +242,9 @@
 
 - (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
     NSSet *streamTouches = [self streamTouchesFrom:touches ending:NO];
+    // Tor (Moonbum): zoom følger cursoren (siste berøring).
+    UITouch *moonbumTouch = streamTouches.anyObject;
+    if (moonbumTouch) [MoonbumZoom cursorMovedTo:[moonbumTouch locationInView:self->streamView]];
     BOOL shouldSend = [self shouldSendContactUpdateForEvent:event];
     dispatch_async(touchQueue, ^{
         for (UITouch *touch in streamTouches) {
@@ -258,6 +261,9 @@
 
 - (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event {
     NSSet *streamTouches = [self streamTouchesFrom:touches ending:NO];
+    // Tor (Moonbum): zoom følger cursoren (siste berøring).
+    UITouch *moonbumTouch = streamTouches.anyObject;
+    if (moonbumTouch) [MoonbumZoom cursorMovedTo:[moonbumTouch locationInView:self->streamView]];
     BOOL shouldSend = [self shouldSendContactUpdateForEvent:event];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0), touchQueue, ^{
         for (UITouch *touch in streamTouches) {
