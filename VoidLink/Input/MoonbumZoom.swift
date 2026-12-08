@@ -99,7 +99,12 @@ import UIKit
                                  y: target.y - scroll.bounds.height / 2)
             scroll.contentOffset = clampedToVideo(wanted)
         } else {
-            StreamFrameViewController.sharedInstance()?.resetMagnifierStreamView(withAnimated: true)
+            let rest = StreamFrameViewController.sharedInstance()?.restingStreamViewOffset() ?? .zero
+            UIView.animate(withDuration: 0.2) {
+                scroll.zoomScale = 1.0
+                scroll.contentOffset = rest
+            }
+            _ = streamView
         }
     }
 
