@@ -194,6 +194,15 @@ static BOOL VLIsExternalDisplaySession(UISceneSession *session) {
 }
 
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)connectionOptions {
+#if !TARGET_OS_TV
+    __weak typeof(self) weakSelfMoonbum = self;
+    [[NSNotificationCenter defaultCenter] addObserverForName:PublicUtils.hingeStatusDidChangeNotification
+                                                      object:nil
+                                                       queue:[NSOperationQueue mainQueue]
+                                                  usingBlock:^(NSNotification *note) {
+        [weakSelfMoonbum moonbumUpdateOrientationForWindow:weakSelfMoonbum.window];
+    }];
+#endif
     if (![scene isKindOfClass:[UIWindowScene class]]) {
         return;
     }
@@ -438,6 +447,19 @@ static BOOL VLIsExternalDisplaySession(UISceneSession *session) {
 - (void)windowScene:(UIWindowScene *)windowScene didUpdateCoordinateSpace:(id<UICoordinateSpace>)previousCoordinateSpace interfaceOrientation:(UIInterfaceOrientation)previousInterfaceOrientation traitCollection:(UITraitCollection *)previousTraitCollection {
     [PublicUtils refreshCurrentScreenForWindow:self.window];
     [self notifyResolutionGeometryChangedForScene:windowScene];
+    [self moonbumUpdateOrientationForWindow:self.window];
+}
+
+// Tor (Moonbum): be iOS hente ny tillatt retning når telefonen brettes (se AppDelegate).
+- (void)moonbumUpdateOrientationForWindow:(UIWindow *)window {
+    if (!window || !PublicUtils.isFoldableIPhone) return;
+    if (@available(iOS 16.0, *)) {
+        UIViewController *vc = window.rootViewController;
+        while (vc) {
+            [vc setNeedsUpdateOfSupportedInterfaceOrientations];
+            vc = vc.presentedViewController;
+        }
+    }
 }
 #endif
 

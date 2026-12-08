@@ -14,6 +14,12 @@
 
 @implementation OSCProfile
 
+// Tor (Moonbum): bare Native Touch. Alle profiler bruker Native Touch uansett hva som er lagret,
+// så appen aldri bytter til styreflate eller annen styring (og annen peker) underveis.
+- (int)touchMode {
+    return TouchModeNative;
+}
+
 - (id) initWithName:(NSString*)name buttonStates:(NSMutableArray*)buttonStates isSelected:(BOOL)isSelected {
     if ((self = [self init])) {
         self.name = name;

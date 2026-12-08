@@ -15,6 +15,9 @@ Bundle-ID: `no.sparhell.moonbum`, navn på hjemskjermen: «Moonbum».
 - **Ett sveip for å bytte app:** bare venstre og høyre kant krever dobbeltsveip (der VoidLinks egne sveip ligger). Sveip opp fra bunnen virker som i andre apper. (`VoidLink/ViewControllers/StreamFrameViewController.m`)
 - **Tåler dårlig nett lenger:** strømmen venter opptil 45 sekunder (før 10) før den gir opp. Ligger som oppdatering av undermodulen i `tor/patches/`, som byggejobben legger på. Sunshine på PC-en må også vente lenger: Sunshine → Configuration → Advanced → «Ping Timeout» = 45000.
 
+- **Fast retning per skjerm (iPhone Duo):** indre skjerm alltid liggende, ytre skjerm alltid stående. Snur seg aldri ved vipping. (`AppDelegate.m`, `SceneDelegate.m`)
+- **Bare Native Touch:** alle profiler bruker Native Touch, og de andre styringene kan ikke velges. (`OSCProfile.m`, `SettingsSwiftUI.swift`)
+
 ## Ønskeliste (ikke laget ennå)
 - Zoom i Native Touch, der bildet følger cursoren.
 - PiP også med Metal.

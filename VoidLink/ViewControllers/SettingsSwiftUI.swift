@@ -2560,11 +2560,9 @@ final class SettingsSession: NSObject, ObservableObject {
     // MARK: - Touch Control
 
     var touchModeOptions: [SettingsPickerOption<Int>] {
+        // Tor (Moonbum): bare Native Touch kan velges.
         [
-            .init(value: TouchMode.relative.rawValue, title: "Touchpad".localized),
-            .init(value: TouchMode.native.rawValue, title: "Native Touch".localized),
-            .init(value: TouchMode.absolute.rawValue, title: "Single Point".localized),
-            .init(value: TouchMode.disabled.rawValue, title: "Disabled".localized)
+            .init(value: TouchMode.native.rawValue, title: "Native Touch".localized)
         ]
     }
 

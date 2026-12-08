@@ -52,6 +52,14 @@ static NSString* DB_NAME = @"Limelight_iOS.sqlite";
 #if !TARGET_OS_TV
 
 - (UIInterfaceOrientationMask)application:(UIApplication *)application supportedInterfaceOrientationsForWindow:(UIWindow *)window {
+    // Tor (Moonbum): fast retning per skjerm på iPhone Duo – indre skjerm liggende, ytre skjerm stående.
+    // Bildet snur seg aldri når telefonen vippes, og står riktig vei når du bytter skjerm.
+    if (PublicUtils.isFoldableIPhone) {
+        return PublicUtils.hingeStatus == VLHingeStatusClosed
+            ? UIInterfaceOrientationMaskPortrait
+            : UIInterfaceOrientationMaskLandscape;
+    }
+
     DataManager *dataMan = [[DataManager alloc] init];
     Settings *currentSettings = [dataMan retrieveSettings];
 
