@@ -426,6 +426,7 @@ static BOOL VLIsExternalDisplaySession(UISceneSession *session) {
     if ([scene.session.role isEqualToString:UIWindowSceneSessionRoleApplication]) {
         [DeeplinkCoordinator deliverPendingShortcut];
     }
+    [self moonbumUpdateOrientationForWindow:self.window];
 #endif
     [PublicUtils refreshCurrentScreenForWindow:self.window];
     if ([ThemeManager pinsSystemStyleForFoldable] && scene == self.window.windowScene) {
@@ -458,6 +459,17 @@ static BOOL VLIsExternalDisplaySession(UISceneSession *session) {
         while (vc) {
             [vc setNeedsUpdateOfSupportedInterfaceOrientations];
             vc = vc.presentedViewController;
+        }
+        // Snu aktivt til riktig retning (ellers kan bildet bli stående liggende fra oppstart).
+        if (PublicUtils.hingeStatus != VLHingeStatusUnknown && window.windowScene) {
+            UIInterfaceOrientationMask mask = PublicUtils.hingeStatus == VLHingeStatusClosed
+                ? UIInterfaceOrientationMaskPortrait
+                : UIInterfaceOrientationMaskLandscape;
+            UIWindowSceneGeometryPreferencesIOS *prefs =
+                [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask];
+            [window.windowScene requestGeometryUpdateWithPreferences:prefs errorHandler:^(NSError *error) {
+                NSLog(@"Moonbum: retning kunne ikke settes: %@", error);
+            }];
         }
     }
 }
