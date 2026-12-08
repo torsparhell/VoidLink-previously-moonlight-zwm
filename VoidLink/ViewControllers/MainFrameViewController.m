@@ -1188,6 +1188,13 @@ static NSMutableSet* hostList;
             }
         }
         
+        // Tor (Moonbum): PC-skjermen er liggende. Ber aldri om stående oppløsning (f.eks. fra ytre skjerm),
+        // ellers får bildet svarte felt over og under, og PiP-vinduet blir høyt i stedet for bredt.
+        if (_streamConfig.height > _streamConfig.width) {
+            int moonbumWidth = _streamConfig.width;
+            _streamConfig.width = _streamConfig.height;
+            _streamConfig.height = moonbumWidth;
+        }
         NSLog(@"target resolution %d, %d", _streamConfig.width, _streamConfig.height);
     }
     

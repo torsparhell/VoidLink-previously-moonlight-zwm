@@ -194,6 +194,8 @@
     if (!view || [blacklistedTouches containsObject:@((uintptr_t)touch)]) return;
 
     CGPoint targetCoords = activateCoordSelector ? [self selectCoordsFor:touch] : [touch locationInView:view];
+    // Tor (Moonbum): zoom følger cursoren – punktet som faktisk sendes til PC-en (også med pekerfart).
+    dispatch_async(dispatch_get_main_queue(), ^{ [MoonbumZoom cursorMovedTo:targetCoords]; });
     StreamInputGeometry geometry = view.inputGeometry;
     CGSize videoSize = geometry.videoRect.size;
     if (videoSize.width <= 0 || videoSize.height <= 0) return;
@@ -242,9 +244,6 @@
 
 - (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
     NSSet *streamTouches = [self streamTouchesFrom:touches ending:NO];
-    // Tor (Moonbum): zoom følger cursoren (siste berøring).
-    UITouch *moonbumTouch = streamTouches.anyObject;
-    if (moonbumTouch) [MoonbumZoom cursorMovedTo:[moonbumTouch locationInView:self->streamView]];
     BOOL shouldSend = [self shouldSendContactUpdateForEvent:event];
     dispatch_async(touchQueue, ^{
         for (UITouch *touch in streamTouches) {
@@ -261,9 +260,6 @@
 
 - (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event {
     NSSet *streamTouches = [self streamTouchesFrom:touches ending:NO];
-    // Tor (Moonbum): zoom følger cursoren (siste berøring).
-    UITouch *moonbumTouch = streamTouches.anyObject;
-    if (moonbumTouch) [MoonbumZoom cursorMovedTo:[moonbumTouch locationInView:self->streamView]];
     BOOL shouldSend = [self shouldSendContactUpdateForEvent:event];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0), touchQueue, ^{
         for (UITouch *touch in streamTouches) {
