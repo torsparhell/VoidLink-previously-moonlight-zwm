@@ -117,18 +117,17 @@ import UIKit
         guard let streamView = streamView, let scroll = scrollView else { return }
         if zoomed {
             let anchor = cursor ?? CGPoint(x: videoRect.midX, y: videoRect.midY)
-            scroll.zoomScale = zoomScale
+            // Gå via VoidLinks egen forstørrelse, ellers setter VoidLink zoomen tilbake til 1× ved neste layout.
+            let vc = StreamFrameViewController.sharedInstance()
+            vc?.moonbumRestoreMagnifier(offset: scroll.contentOffset, scale: zoomScale, animated: false)
             // Midt på det du sist rørte, men aldri utenfor bildet.
             let target = streamView.convert(anchor, to: scroll)
             let wanted = CGPoint(x: target.x - scroll.bounds.width / 2,
                                  y: target.y - scroll.bounds.height / 2)
-            scroll.contentOffset = clampedToVideo(wanted)
+            vc?.moonbumRestoreMagnifier(offset: clampedToVideo(wanted), scale: zoomScale, animated: false)
         } else {
-            let rest = StreamFrameViewController.sharedInstance()?.restingStreamViewOffset() ?? .zero
-            UIView.animate(withDuration: 0.2) {
-                scroll.zoomScale = 1.0
-                scroll.contentOffset = rest
-            }
+            let vc = StreamFrameViewController.sharedInstance()
+            vc?.moonbumRestoreMagnifier(offset: vc?.restingStreamViewOffset() ?? .zero, scale: 1.0, animated: true)
             _ = streamView
         }
     }
@@ -153,7 +152,7 @@ import UIKit
         offset.y += target.y - min(max(target.y, follow.minY), follow.maxY)
         let clamped = clampedToVideo(offset)
         if abs(clamped.x - scroll.contentOffset.x) > 0.5 || abs(clamped.y - scroll.contentOffset.y) > 0.5 {
-            scroll.contentOffset = clamped
+            StreamFrameViewController.sharedInstance()?.moonbumRestoreMagnifier(offset: clamped, scale: scroll.zoomScale, animated: false)
             panCount += 1
         }
         updateDebug(String(format: "x%.0f o%.0f", point.x, scroll.contentOffset.x))

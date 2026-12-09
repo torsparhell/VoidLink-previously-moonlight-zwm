@@ -18,7 +18,7 @@ Bundle-ID: `no.sparhell.moonbum`, navn på hjemskjermen: «Moonbum».
 - **Fast retning per skjerm (iPhone Duo):** indre skjerm alltid liggende, ytre skjerm alltid stående. Snur seg aldri ved vipping. (`AppDelegate.m`, `SceneDelegate.m`)
 - **Bare Native Touch:** alle profiler bruker Native Touch, og de andre styringene kan ikke velges. (`OSCProfile.m`, `SettingsSwiftUI.swift`)
 - **Alltid liggende oppløsning:** ber aldri om stående oppløsning, så PiP blir bredt og uten svarte felt. (`MainFrameViewController.m`)
-- **Zoom-knapp (som i Moonlight):** fast knapp på høyre kant, over hjørnet nede til høyre. Trykk = 2× zoom; bildet glir etter cursoren (punktet som sendes til PC-en, også med pekerfart) når den nærmer seg kanten. Trykk igjen = ut. (`VoidLink/Input/MoonbumZoom.swift`, kroker i `NativeTouchHandler.m` og `StreamFrameViewController.m`)
+- **Zoom-knapp (som i Moonlight):** fast knapp på høyre kant, over hjørnet nede til høyre. Trykk = 2× zoom; bildet glir etter cursoren (der du rører skjermen) når den nærmer seg kanten. Trykk igjen = ut. Går via VoidLinks egen forstørrelse (`moonbumRestoreMagnifier`), ellers nullstilles zoomen. (`VoidLink/Input/MoonbumZoom.swift`, kroker i `StreamView.m`, `StreamFrameViewController.h/.m`)
 
 ## Ønskeliste (ikke laget ennå)
 - PiP også med Metal.

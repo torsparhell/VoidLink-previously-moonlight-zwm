@@ -194,8 +194,6 @@
     if (!view || [blacklistedTouches containsObject:@((uintptr_t)touch)]) return;
 
     CGPoint targetCoords = activateCoordSelector ? [self selectCoordsFor:touch] : [touch locationInView:view];
-    // Tor (Moonbum): zoom følger cursoren – punktet som faktisk sendes til PC-en (også med pekerfart).
-    dispatch_async(dispatch_get_main_queue(), ^{ [MoonbumZoom cursorMovedTo:targetCoords]; });
     StreamInputGeometry geometry = view.inputGeometry;
     CGSize videoSize = geometry.videoRect.size;
     if (videoSize.width <= 0 || videoSize.height <= 0) return;
