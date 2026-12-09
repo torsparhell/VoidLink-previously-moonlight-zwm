@@ -38,6 +38,8 @@ static StreamView* streamView;
     bool boundaryReached = (_latestRelativePoint.x > streamViewWidth || _latestRelativePoint.x < 0.0f ||  _latestRelativePoint.y > streamViewHeight || _latestRelativePoint.y < 0.0f);
     bool withinExcludedArea =  (_initialPoint.x > streamViewWidth * (0.75) && _initialPoint.x < streamViewWidth) && (_initialPoint.y > streamViewHeight * (0.8) && _initialPoint.y < streamViewHeight);
     _needResetCoords = (pointerVelocityFactor > 1.0f) && _useRelativeCoords && boundaryReached && !withinExcludedArea; 
+    // Tor (Moonbum): ikke hopp til et fast punkt ved kanten (spill-triks) – pekeren stopper i stedet ved kanten.
+    _needResetCoords = NO;
     // boundary detection & coordinates reset to the specific point for HK:StarTrail(needs a very high pointer velocity)
     // must exclude touch pointer that uses native coords instead of relative ones.
     // also exclude touch pointer created within  the bottom right corner
@@ -59,6 +61,11 @@ static StreamView* streamView;
     }
     _latestRelativePoint.x = _previousRelativePoint.x + velocityFactor * (_latestPoint.x - _previousPoint.x);
     _latestRelativePoint.y = _previousRelativePoint.y + velocityFactor * (_latestPoint.y - _previousPoint.y);
+    // Tor (Moonbum): hold pekeren innenfor bildet, som en mus mot skjermkanten.
+    if (streamViewWidth > 0 && streamViewHeight > 0) {
+        _latestRelativePoint.x = MIN(MAX(_latestRelativePoint.x, 0.0f), streamViewWidth - 1.0f);
+        _latestRelativePoint.y = MIN(MAX(_latestRelativePoint.y, 0.0f), streamViewHeight - 1.0f);
+    }
 }
 
 + (void)initContextWithView:(StreamView*)view profile:(OSCProfile*)profile {

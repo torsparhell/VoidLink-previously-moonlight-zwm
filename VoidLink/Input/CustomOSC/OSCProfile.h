@@ -13,6 +13,9 @@
 #import "OnScreenButtonState.h"
 
 NS_ASSUME_NONNULL_BEGIN
+// Tor (Moonbum, 9.12.2026): fingerbevegelser flytter pekeren 50 % raskere.
+#define MoonbumPointerVelocity 1.5
+
 #define DEFAULT_TEMPLATE_NAME1 @"控件模板 / Widget templates"
 #define DEFAULT_TEMPLATE_NAME2 @"旧版控件 / Legacy widgets"
 

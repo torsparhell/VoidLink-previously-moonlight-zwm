@@ -47,8 +47,9 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     /// Der cursoren sist var (der du sist rørte), i streamView-koordinater uten zoom.
     private static var cursor: CGPoint?
     private static var lastFinger: CGPoint?
-    /// Hvor mye bildet glir per punkt du drar. 1 = like langt som fingeren.
-    private static let followFactor: CGFloat = 1.0
+    /// Hvor mye bildet glir per punkt du drar. Pekeren går 50 % raskere enn fingeren
+    /// (MoonbumPointerVelocity), så bildet glir like mye raskere for å holde følge.
+    private static let followFactor: CGFloat = 1.5
     // Midlertidig feilsøking (Tor 9.12.2026): viser om cursoren meldes inn og om bildet flyttes.
     private static var debugLabel: UILabel?
     private static var cursorCount = 0

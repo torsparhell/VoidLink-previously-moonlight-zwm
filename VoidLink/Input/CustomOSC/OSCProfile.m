@@ -20,6 +20,16 @@
     return TouchModeNative;
 }
 
+// Tor (Moonbum, 9.12.2026): fingerbevegelser flytter pekeren 50 % raskere over hele skjermen.
+// Skillelinja står helt til venstre (ingen «passthrough»-side), og farten er fast 150 %.
+- (CGFloat)pointerVelocityModeDivider {
+    return 0.0;
+}
+
+- (CGFloat)touchPointerVelocityFactor {
+    return MoonbumPointerVelocity;
+}
+
 - (id) initWithName:(NSString*)name buttonStates:(NSMutableArray*)buttonStates isSelected:(BOOL)isSelected {
     if ((self = [self init])) {
         self.name = name;
