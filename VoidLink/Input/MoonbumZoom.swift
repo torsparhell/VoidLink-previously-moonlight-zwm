@@ -13,7 +13,7 @@ import UIKit.UIGestureRecognizerSubclass
 
 /// Ser alle berøringer i vinduet uten å ta dem fra noen (gjenkjenner aldri noe selv).
 private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecognizerDelegate {
-    var onTouch: ((UITouch) -> Void)?
+    var onTouch: ((UITouch, Bool) -> Void)?   // (berøring, true = ny berøring)
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
         cancelsTouchesInView = false
@@ -21,8 +21,8 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
         delaysTouchesEnded = false
         delegate = self
     }
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { touches.first.map { onTouch?($0) } }
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { touches.first.map { onTouch?($0) } }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { touches.first.map { onTouch?($0, true) } }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { touches.first.map { onTouch?($0, false) } }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finishIfDone(event) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finishIfDone(event) }
     /// Når alle fingrene er løftet: gi opp (uten å ha tatt noe), så den er klar for neste berøring.
@@ -46,6 +46,9 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     private static var isZoomed = false
     /// Der cursoren sist var (der du sist rørte), i streamView-koordinater uten zoom.
     private static var cursor: CGPoint?
+    private static var lastFinger: CGPoint?
+    /// Hvor mye bildet glir per punkt du drar. 1 = like langt som fingeren.
+    private static let followFactor: CGFloat = 1.0
     // Midlertidig feilsøking (Tor 9.12.2026): viser om cursoren meldes inn og om bildet flyttes.
     private static var debugLabel: UILabel?
     private static var cursorCount = 0
@@ -74,10 +77,15 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
         if let window = view.window {
             let obs = observer ?? {
                 let o = MoonbumTouchObserver(target: nil, action: nil)
-                o.onTouch = { touch in
+                o.onTouch = { touch, isNew in
                     guard let sv = MoonbumZoom.streamView, touch.view !== MoonbumZoom.button,
                           touch.view?.isDescendant(of: MoonbumZoom.button ?? UIView()) != true else { return }
-                    MoonbumZoom.cursorMoved(to: touch.location(in: sv))
+                    MoonbumZoom.cursor = touch.location(in: sv)
+                    // Du drar som på en styreflate: cursoren følger fingerens bevegelse, ikke fingerens plass.
+                    // Bildet glir derfor med en gang i samme retning som du drar.
+                    let now = touch.location(in: nil)
+                    if !isNew, let last = MoonbumZoom.lastFinger { MoonbumZoom.dragged(dx: now.x - last.x, dy: now.y - last.y) }
+                    MoonbumZoom.lastFinger = now
                 }
                 observer = o
                 return o
@@ -173,6 +181,20 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     }
 
     // MARK: - Følg cursoren
+
+    /// Fingeren er dratt (dx, dy) skjermpunkter: flytt bildet like mye i samme retning.
+    static func dragged(dx: CGFloat, dy: CGFloat) {
+        cursorCount += 1
+        guard isZoomed, let scroll = scrollView, scroll.zoomScale > 1.01 else { updateDebug(); return }
+        let wanted = CGPoint(x: scroll.contentOffset.x + dx * followFactor,
+                             y: scroll.contentOffset.y + dy * followFactor)
+        let clamped = clampedToVideo(wanted)
+        if abs(clamped.x - scroll.contentOffset.x) > 0.5 || abs(clamped.y - scroll.contentOffset.y) > 0.5 {
+            StreamFrameViewController.sharedInstance()?.moonbumRestoreMagnifier(offset: clamped, scale: scroll.zoomScale, animated: false)
+            panCount += 1
+        }
+        updateDebug(String(format: "d%.0f o%.0f", dx, scroll.contentOffset.x))
+    }
 
     /// Kalles fra Native Touch når du rører skjermen. `point` er i streamView-koordinater.
     @objc static func cursorMoved(to point: CGPoint) {
