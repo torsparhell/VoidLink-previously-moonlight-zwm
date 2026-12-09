@@ -1360,8 +1360,6 @@ static CGFloat previousRollAngle = 0;
 #if TARGET_OS_TV
     return;
 #else
-    // Tor (Moonbum): zoom følger cursoren (der du rører skjermen).
-    { UITouch *moonbumTouch = [touches anyObject]; if (moonbumTouch) [MoonbumZoom cursorMovedTo:[moonbumTouch locationInView:self]]; }
     // if (@available(iOS 13.4, *)) {
     // cancel restriction of native touch for iOS13.3 & lower
     if (touchMode == TouchModeNativeOnly) {
@@ -1534,8 +1532,6 @@ static CGFloat previousRollAngle = 0;
 
 - (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event {
 #if !TARGET_OS_TV
-    // Tor (Moonbum): zoom følger cursoren (der du rører skjermen).
-    { UITouch *moonbumTouch = [touches anyObject]; if (moonbumTouch) [MoonbumZoom cursorMovedTo:[moonbumTouch locationInView:self]]; }
     
     if (touchMode == TouchModeNativeOnly) {
         [touchHandler touchesMoved:touches withEvent:event];

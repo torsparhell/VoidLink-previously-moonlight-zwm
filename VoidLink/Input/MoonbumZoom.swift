@@ -3,12 +3,37 @@
 //  VoidLink (Moonbum – Tors utgave)
 //
 //  Zoom-knapp for Native Touch, som i Moonlight: trykk på knappen for å zoome inn (2×).
-//  Mens du er innzoomet, glir bildet etter cursoren (der du sist rørte skjermen),
+//  Mens du er innzoomet, glir bildet etter cursoren (der du sist rørte skjermen – lest fra hele vinduet),
 //  så det du jobber med alltid er synlig. Trykk igjen for å zoome ut.
 //  Holdt i egen fil så oppdateringer fra VoidLink går greit inn.
 //
 
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
+
+/// Ser alle berøringer i vinduet uten å ta dem fra noen (gjenkjenner aldri noe selv).
+private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    var onTouch: ((UITouch) -> Void)?
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        delegate = self
+    }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { touches.first.map { onTouch?($0) } }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { touches.first.map { onTouch?($0) } }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finishIfDone(event) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finishIfDone(event) }
+    /// Når alle fingrene er løftet: gi opp (uten å ha tatt noe), så den er klar for neste berøring.
+    private func finishIfDone(_ event: UIEvent) {
+        let allDone = event.allTouches?.allSatisfy { $0.phase == .ended || $0.phase == .cancelled } ?? true
+        if allDone { state = .failed }
+    }
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
 
 @objc class MoonbumZoom: NSObject {
 
@@ -25,6 +50,7 @@ import UIKit
     private static var debugLabel: UILabel?
     private static var cursorCount = 0
     private static var panCount = 0
+    private static var observer: MoonbumTouchObserver?
 
     private static var scrollView: UIScrollView? {
         streamView?.superview as? UIScrollView
@@ -44,6 +70,20 @@ import UIKit
         let label = debugLabel ?? makeDebugLabel()
         if label.superview !== view { label.removeFromSuperview(); view.addSubview(label) }
         view.bringSubviewToFront(label)
+        // Lytt på alle berøringer i vinduet (Native Touch går ikke alltid via StreamView).
+        if let window = view.window {
+            let obs = observer ?? {
+                let o = MoonbumTouchObserver(target: nil, action: nil)
+                o.onTouch = { touch in
+                    guard let sv = MoonbumZoom.streamView, touch.view !== MoonbumZoom.button,
+                          touch.view?.isDescendant(of: MoonbumZoom.button ?? UIView()) != true else { return }
+                    MoonbumZoom.cursorMoved(to: touch.location(in: sv))
+                }
+                observer = o
+                return o
+            }()
+            if obs.view !== window { obs.view?.removeGestureRecognizer(obs); window.addGestureRecognizer(obs) }
+        }
         // Høyre kant, et stykke over hjørnet nede til høyre (der er det plass til høyreklikk-widgeten).
         let area = view.bounds.inset(by: view.safeAreaInsets)
         button.center = CGPoint(x: area.maxX - buttonSize / 2 - 10,
