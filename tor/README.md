@@ -20,7 +20,7 @@ Bundle-ID: `no.sparhell.moonbum`, navn på hjemskjermen: «Moonbum».
 - **Alltid liggende oppløsning:** ber aldri om stående oppløsning, så PiP blir bredt og uten svarte felt. (`MainFrameViewController.m`)
 - **Zoom-knapp (som i Moonlight):** fast knapp på høyre kant, over hjørnet nede til høyre. Trykk = 2× zoom; bildet glir med en gang like langt som du drar (Tor drar som på en styreflate, så fingeren er ikke der cursoren er; `followFactor` = 1). Trykk igjen = ut. Går via VoidLinks egen forstørrelse (`moonbumRestoreMagnifier`), ellers nullstilles zoomen. (`VoidLink/Input/MoonbumZoom.swift`, berøringer leses fra hele vinduet med en egen lytter, krok i `StreamFrameViewController.h/.m`)
 
-- **Variabel bitrate:** senker bitraten mens strømmen går når nettet blir dårlig (tapte bilder eller økende ping), og øker den sakte igjen opp til bitraten i innstillingene. Bildet fryser ikke. Krever **Vibepollo 1.18 eller nyere** på PC-en (endepunktene `/api/abr/capabilities` og `/bitrate`); mot vanlig Sunshine gjør den ingenting. I Vibepollo må telefonen ha tillatelsen «View stream» (Client Management). Gulv 2 Mbit/s. (`VoidLink/Stream/MoonbumBitrate.h/.m`, krok i `StreamManager.m`)
+- **Variabel bitrate:** senker bitraten mens strømmen går når nettet blir dårlig (tapte bilder eller økende ping), og øker den sakte igjen opp til bitraten i innstillingene. Bildet fryser ikke. Krever **Vibepollo 1.18 eller nyere** på PC-en (endepunktene `/api/abr/capabilities` og `/bitrate`); mot vanlig Sunshine gjør den ingenting. I Vibepollo må telefonen ha tillatelsen «View stream» (Client Management). Gulv 0,5 Mbit/s. (`VoidLink/Stream/MoonbumBitrate.h/.m`, krok i `StreamManager.m`)
 
 ## Ønskeliste (ikke laget ennå)
 - PiP også med Metal.

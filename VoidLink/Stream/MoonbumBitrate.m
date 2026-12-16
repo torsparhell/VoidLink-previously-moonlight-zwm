@@ -31,7 +31,7 @@ static const double kMinSecondsBetweenCuts = 3.0;
 static const int    kGoodSecondsToRaise   = 15;    // 15 gode sekunder før vi prøver høyere
 static const double kRaiseFactor          = 1.20;  // øk med 20 % om gangen
 static const double kMaxRaiseWaitSeconds  = 60.0;  // feilet en økning, vent lenger neste gang (inntil 60 s)
-static const int    kFloorKbps            = 2000;  // aldri lavere enn 2 Mbit/s (på ledningen)
+static const int    kFloorKbps            = 500;   // aldri lavere enn 0,5 Mbit/s (på ledningen) – Tor 16.12: må under 2 Mbit/s
 
 @implementation MoonbumBitrate {
     StreamConfiguration *_config;
@@ -200,7 +200,9 @@ static const int    kFloorKbps            = 2000;  // aldri lavere enn 2 Mbit/s 
 - (void)applyKbps:(int)wireKbps now:(CFTimeInterval)now {
     // Vibepollo setter tallet rett på koderen. Trekk fra plass til lyd,
     // pakkehoder og feilretting, som PC-en gjør selv ved oppstart.
-    int encoderKbps = MAX(500, (int)(wireKbps * 0.80) - 500);
+    // Ved lave bitrater er fast fradrag på 500 kbps for mye: bruk høyst en fjerdedel.
+    int overhead = MIN(500, wireKbps / 4);
+    int encoderKbps = MAX(250, (int)(wireKbps * 0.80) - overhead);
 
     NSURLRequest *req = [_hMan newHttpsRequestForPath:@"/bitrate"
                                            queryItems:@[[NSURLQueryItem queryItemWithName:@"bitrate" value:[NSString stringWithFormat:@"%d", encoderKbps]]]
