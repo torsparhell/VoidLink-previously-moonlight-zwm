@@ -25,6 +25,9 @@
 #import "IdManager.h"
 #import "LocalizationHelper.h"
 #import "VoidLink-Swift.h"
+#if !TARGET_OS_TV
+#import "MoonbumBitrate.h" // Moonbum: variabel bitrate
+#endif
 
 #include <Limelight.h>
 
@@ -37,6 +40,7 @@
     VideoDecoderRenderer* _videoRenderer;
 #if !TARGET_OS_TV
     NSUUID *_etRecoveryActivity;
+    MoonbumBitrate *_moonbumBitrate; // Moonbum: variabel bitrate
 #endif
 }
 
@@ -174,6 +178,11 @@
             self->_connection = [[Connection alloc] initWithConfig:self->_config renderer:self->_videoRenderer connectionCallbacks:self->_callbacks];
             NSOperationQueue* opQueue = [[NSOperationQueue alloc] init];
             [opQueue addOperation:self->_connection];
+#if !TARGET_OS_TV
+            // Moonbum: variabel bitrate (gjør ingenting mot vanlig Sunshine)
+            self->_moonbumBitrate = [[MoonbumBitrate alloc] initWithConfig:self->_config connection:self->_connection];
+            [self->_moonbumBitrate start];
+#endif
         }
     });
     return YES;
@@ -189,6 +198,10 @@
 {
     [self cancel];
     @synchronized (self) {
+#if !TARGET_OS_TV
+        [_moonbumBitrate stop]; // Moonbum: variabel bitrate
+        _moonbumBitrate = nil;
+#endif
         if (_connection) {
             [_connection terminate];
         }
