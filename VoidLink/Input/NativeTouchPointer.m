@@ -71,7 +71,14 @@ static StreamView* streamView;
     }
     // Tor (Moonbum, 17.12.2026): zoomet bilde følger den ekte pekeren, så den aldri havner utenfor.
 #if !TARGET_OS_TV
-    if (_useRelativeCoords) [MoonbumZoom cursorMovedTo:_latestRelativePoint];
+    // Kalles fra en bakgrunnskø – sendes til hovedtråden (UIKit), med forrige punkt for samme finger,
+    // så et nytt fingertrykk ikke tolkes som et hopp fra forrige berøring (Tor 18.12.2026).
+    if (_useRelativeCoords) {
+        CGPoint from = _previousRelativePoint, to = _latestRelativePoint;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [MoonbumZoom cursorMovedFrom:from to:to];
+        });
+    }
 #endif
 }
 

@@ -51,6 +51,8 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     /// Når den ekte pekerposisjonen sist ble meldt (fra NativeTouchPointer).
     private static var lastPointerUpdate: CFTimeInterval = 0
     private static var lastPointer: CGPoint?
+    /// Har den ekte pekeren blitt meldt i denne strømmen? Da følger bildet bare den, aldri fingerdraget.
+    private static var hasRealPointer = false
     /// Der cursoren sist var (der du sist rørte), i streamView-koordinater uten zoom.
     private static var cursor: CGPoint?
     private static var lastFinger: CGPoint?
@@ -72,7 +74,7 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     /// Legger knappen i strømvinduet (og holder den øverst). Kalles fra StreamFrameViewController ved hver layout.
     @objc static func attach(to view: UIView, streamView: StreamView?) {
         // Ny strøm: start alltid innzoomet.
-        if let sv = streamView, sv !== self.streamView { wantsZoom = MoonbumHome.startZoomed; isZoomed = false; cursor = nil; lastPointer = nil }
+        if let sv = streamView, sv !== self.streamView { wantsZoom = MoonbumHome.startZoomed; isZoomed = false; cursor = nil; lastPointer = nil; hasRealPointer = false }
         self.streamView = streamView
         let button = self.button ?? makeButton()
         if button.superview !== view {
@@ -91,7 +93,7 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
                     guard let sv = MoonbumZoom.streamView, touch.view !== MoonbumZoom.button,
                           touch.view?.isDescendant(of: MoonbumZoom.button ?? UIView()) != true else { return }
                     // Meldes den ekte pekeren, er den fasit – ikke fingerens plass.
-                    if CACurrentMediaTime() - MoonbumZoom.lastPointerUpdate > 0.5 { MoonbumZoom.cursor = touch.location(in: sv) }
+                    if !MoonbumZoom.hasRealPointer, CACurrentMediaTime() - MoonbumZoom.lastPointerUpdate > 0.5 { MoonbumZoom.cursor = touch.location(in: sv) }
                     // Du drar som på en styreflate: cursoren følger fingerens bevegelse, ikke fingerens plass.
                     // Bildet glir derfor med en gang i samme retning som du drar.
                     let now = touch.location(in: nil)
@@ -250,7 +252,8 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     /// Fingeren er dratt (dx, dy) skjermpunkter: flytt bildet like mye i samme retning.
     static func dragged(dx: CGFloat, dy: CGFloat) {
         // Meldes den ekte pekerposisjonen, følger bildet den (cursorMoved) – da brukes ikke fingerdraget.
-        if CACurrentMediaTime() - lastPointerUpdate < 0.5 { return }
+        // Det første draget kommer før pekeren er meldt, så sjekk hele strømmen, ikke bare siste halvsekund.
+        if hasRealPointer || CACurrentMediaTime() - lastPointerUpdate < 0.5 { return }
         cursorCount += 1
         guard isZoomed, let scroll = scrollView, scroll.zoomScale > 1.01 else { updateDebug(); return }
         let wanted = CGPoint(x: scroll.contentOffset.x + dx * followFactor,
@@ -263,14 +266,16 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
         updateDebug(String(format: "d%.0f o%.0f", dx, scroll.contentOffset.x))
     }
 
-    /// Kalles fra NativeTouchPointer hver gang pekeren flyttes. `point` er pekerens plass i streamView
-    /// (det PC-en får). Bildet flyttes like langt som pekeren, så den står stille på skjermen og bildet
-    /// følger med en gang. Til slutt sjekkes det at pekeren alltid er godt innenfor det synlige (Tor 17.12.2026).
-    @objc static func cursorMoved(to point: CGPoint) {
-        let previous = lastPointer
+    /// Kalles fra NativeTouchPointer (på hovedtråden) hver gang pekeren flyttes. `from`/`point` er pekerens
+    /// forrige og nye plass i streamView (det PC-en får), for samme finger. Bildet flyttes like langt som
+    /// pekeren, så den står stille på skjermen og bildet følger med en gang. Til slutt sjekkes det mot det
+    /// som faktisk vises nå at pekeren er godt innenfor (Tor 17.12, rettet 18.12.2026: kom fra bakgrunnskø
+    /// og regnet hopp mellom to fingertrykk som flytting, så pekeren kunne havne utenfor).
+    @objc static func cursorMoved(from: CGPoint, to point: CGPoint) {
         lastPointer = point
         cursor = point
         lastPointerUpdate = CACurrentMediaTime()
+        hasRealPointer = true
         cursorCount += 1
         guard isZoomed, let streamView = streamView, let scroll = scrollView,
               scroll.zoomScale > 1.01 else {
@@ -278,23 +283,27 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
             return
         }
         let target = streamView.convert(point, to: scroll)
+        let before = streamView.convert(from, to: scroll)
         var offset = scroll.contentOffset
-        if let previous = previous {
-            let before = streamView.convert(previous, to: scroll)
-            offset.x += target.x - before.x
-            offset.y += target.y - before.y
-        }
-        // Pekeren skal aldri havne utenfor: hold den minst 12 % fra kanten av det synlige.
-        let viewport = CGRect(origin: offset, size: scroll.bounds.size)
-        let keep = viewport.insetBy(dx: viewport.width * 0.12, dy: viewport.height * 0.12)
-        offset.x += target.x - min(max(target.x, keep.minX), keep.maxX)
-        offset.y += target.y - min(max(target.y, keep.minY), keep.maxY)
+        offset.x += target.x - before.x
+        offset.y += target.y - before.y
+        offset = keepingVisible(target, offset: offset, size: scroll.bounds.size)
         let clamped = clampedToVideo(offset)
         if abs(clamped.x - scroll.contentOffset.x) > 0.5 || abs(clamped.y - scroll.contentOffset.y) > 0.5 {
             StreamFrameViewController.sharedInstance()?.moonbumRestoreMagnifier(offset: clamped, scale: scroll.zoomScale, animated: false)
             panCount += 1
         }
         updateDebug(String(format: "x%.0f o%.0f", point.x, scroll.contentOffset.x))
+    }
+
+    /// Pekeren skal aldri havne utenfor: hold den minst 12 % fra kanten av det synlige.
+    private static func keepingVisible(_ target: CGPoint, offset: CGPoint, size: CGSize) -> CGPoint {
+        var offset = offset
+        let viewport = CGRect(origin: offset, size: size)
+        let keep = viewport.insetBy(dx: viewport.width * 0.12, dy: viewport.height * 0.12)
+        offset.x += target.x - min(max(target.x, keep.minX), keep.maxX)
+        offset.y += target.y - min(max(target.y, keep.minY), keep.maxY)
+        return offset
     }
 
     // MARK: - Geometri
