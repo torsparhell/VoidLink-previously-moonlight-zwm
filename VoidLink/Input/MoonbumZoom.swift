@@ -35,6 +35,12 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 }
 
+/// Lar knipe-zoomen virke sammen med VoidLinks egne gester.
+private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegate {
+    static let shared = MoonbumGestureDelegate()
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
+
 @objc class MoonbumZoom: NSObject {
 
     private static let zoomScale: CGFloat = 2.0
@@ -65,6 +71,27 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     private static var panCount = 0
     private static var observer: MoonbumTouchObserver?
 
+    // Løft (Tor 18.12.2026, skisse): knapp under zoom-knappen som legger bildet helt øverst,
+    // så det svarte feltet under blir ledig styreflate («omvendt reachability»). Huskes.
+    private static var liftButton: UIView?
+    private static var liftIcon: UIImageView?
+    private static var wantsLift: Bool {
+        get { UserDefaults.standard.bool(forKey: "MoonbumLift") }
+        set { UserDefaults.standard.set(newValue, forKey: "MoonbumLift") }
+    }
+    /// VoidLinks egen «stående posisjon» før Løft ble slått på (brukes uten zoom).
+    private static var savedPortraitPercent: CGFloat?
+
+    // Knipe-zoom (Tor 18.12.2026): finere zoom, dempet – mye knip gir bare litt zoom.
+    private static let pinchDamping: CGFloat = 0.35
+    private static let maxUserScale: CGFloat = 4.0
+    /// Zoomen Tor sist knep seg til. Zoom-knappen går tilbake hit.
+    private static var userScale: CGFloat?
+    private static var pinch: UIPinchGestureRecognizer?
+    private static var pinchStartScale: CGFloat = 1
+    private static var pinchAnchor: CGPoint = .zero        // punkt i streamView under fingrene
+    private static var pinchAnchorOnScreen: CGPoint = .zero // samme punkt i det synlige
+
     private static var scrollView: UIScrollView? {
         streamView?.superview as? UIScrollView
     }
@@ -82,6 +109,9 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
             view.addSubview(button)
         }
         view.bringSubviewToFront(button)
+        let lift = liftButton ?? makeLiftButton()
+        if lift.superview !== view { lift.removeFromSuperview(); view.addSubview(lift) }
+        view.bringSubviewToFront(lift)
         let label = debugLabel ?? makeDebugLabel()
         if label.superview !== view { label.removeFromSuperview(); view.addSubview(label) }
         view.bringSubviewToFront(label)
@@ -104,12 +134,20 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
                 return o
             }()
             if obs.view !== window { obs.view?.removeGestureRecognizer(obs); window.addGestureRecognizer(obs) }
+            let pin = pinch ?? {
+                let p = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+                p.delegate = MoonbumGestureDelegate.shared
+                pinch = p
+                return p
+            }()
+            if pin.view !== window { pin.view?.removeGestureRecognizer(pin); window.addGestureRecognizer(pin) }
         }
         // Øverst til høyre (Tor 17.12.2026).
         let area = view.bounds.inset(by: view.safeAreaInsets)
         button.center = CGPoint(x: area.maxX - buttonSize / 2 - 10,
                                 y: area.minY + buttonSize / 2 + 10)
-        label.frame = CGRect(x: button.frame.maxX - 220, y: button.frame.maxY + 4, width: 220, height: 18)
+        lift.center = CGPoint(x: button.center.x, y: button.frame.maxY + 8 + buttonSize / 2)
+        label.frame = CGRect(x: button.frame.maxX - 220, y: lift.frame.maxY + 4, width: 220, height: 18)
         arrangeWidgets(in: view, area: area)
         // VoidLink setter bildet tilbake til 1× (appbytte, bretting, ny strøm). Har Tor valgt zoom, zoom inn igjen.
         if let scroll = scrollView, scroll.zoomScale < 1.01 {
@@ -201,6 +239,106 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
         return button
     }
 
+    private static func makeLiftButton() -> UIView {
+        let size = buttonSize
+        let lift = UIView(frame: CGRect(x: 0, y: 0, width: size, height: size))
+        lift.layer.cornerRadius = 14
+        lift.layer.borderWidth = 1
+        lift.layer.zPosition = 1000
+        lift.isExclusiveTouch = true
+        lift.isAccessibilityElement = true
+        lift.accessibilityTraits = .button
+        let icon = UIImageView(frame: lift.bounds)
+        icon.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        icon.contentMode = .center
+        icon.image = UIImage(systemName: "arrow.up.to.line",
+                             withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .regular))
+        lift.addSubview(icon)
+        liftIcon = icon
+        lift.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleLiftTap)))
+        liftButton = lift
+        updateLiftLook()
+        return lift
+    }
+
+    private static func updateLiftLook() {
+        let on = wantsLift
+        liftButton?.backgroundColor = on ? UIColor.systemBlue.withAlphaComponent(0.85) : UIColor(white: 0.1, alpha: 0.45)
+        liftButton?.layer.borderColor = (on ? UIColor.systemBlue : UIColor(white: 0.9, alpha: 0.25)).cgColor
+        liftIcon?.tintColor = on ? .white : UIColor(white: 1.0, alpha: 0.85)
+        liftButton?.accessibilityLabel = on ? "Bildet i midten" : "Løft bildet til toppen"
+    }
+
+    @objc private static func handleLiftTap() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        wantsLift.toggle()
+        updateLiftLook()
+        applyLift()
+    }
+
+    /// Legger bildet øverst (eller tilbake i midten) for det som vises nå.
+    private static func applyLift() {
+        guard let scroll = scrollView, let vc = StreamFrameViewController.sharedInstance() else { return }
+        if isZoomed, scroll.zoomScale > 1.01 {
+            var scale = scroll.zoomScale
+            if wantsLift { scale = max(scale, liftMinScale) }
+            vc.moonbumRestoreMagnifier(offset: scroll.contentOffset, scale: scale, animated: false)
+            vc.moonbumRestoreMagnifier(offset: clampedToVideo(scroll.contentOffset), scale: scale, animated: false)
+        } else {
+            // Uten zoom: bruk VoidLinks egen «stående posisjon» (helt opp = 100 %).
+            if wantsLift {
+                if savedPortraitPercent == nil { savedPortraitPercent = vc.portraitStreamOffsetPercent() }
+                vc.updatePortraitStreamOffset(percent: 100)
+            } else {
+                vc.updatePortraitStreamOffset(percent: savedPortraitPercent ?? 0)
+                savedPortraitPercent = nil
+            }
+        }
+    }
+
+    /// Med bildet løftet må streamView fortsatt dekke hele skjermen (også det svarte feltet), ellers
+    /// når ikke berøringene der fram. Det krever litt zoom når bildet har svarte felt.
+    private static var liftMinScale: CGFloat {
+        guard let scroll = scrollView else { return 1 }
+        let h = scroll.bounds.height
+        let bar = max(0, (h - videoRect.height) / 2)
+        guard h - bar > 1 else { return 1 }
+        return min(h / (h - bar) + 0.01, maxUserScale)
+    }
+
+    // MARK: - Knipe-zoom
+
+    @objc private static func handlePinch(_ g: UIPinchGestureRecognizer) {
+        guard let sv = streamView, let scroll = scrollView, let vc = StreamFrameViewController.sharedInstance() else { return }
+        switch g.state {
+        case .began:
+            pinchStartScale = max(scroll.zoomScale, 1)
+            pinchAnchor = g.location(in: sv)
+            let inScroll = g.location(in: scroll)
+            pinchAnchorOnScreen = CGPoint(x: inScroll.x - scroll.contentOffset.x, y: inScroll.y - scroll.contentOffset.y)
+        case .changed:
+            var scale = pinchStartScale * pow(max(g.scale, 0.01), pinchDamping)
+            scale = min(max(scale, 1), maxUserScale)
+            if wantsLift, scale > 1.01 { scale = max(scale, liftMinScale) }
+            vc.moonbumRestoreMagnifier(offset: scroll.contentOffset, scale: scale, animated: false)
+            let p = sv.convert(pinchAnchor, to: scroll)
+            let wanted = CGPoint(x: p.x - pinchAnchorOnScreen.x, y: p.y - pinchAnchorOnScreen.y)
+            vc.moonbumRestoreMagnifier(offset: clampedToVideo(wanted), scale: scale, animated: false)
+            let zoomed = scroll.zoomScale > 1.02
+            if zoomed != isZoomed { isZoomed = zoomed; updateIcon() }
+            wantsZoom = zoomed
+            if zoomed { userScale = scroll.zoomScale }
+        case .ended, .cancelled, .failed:
+            if scroll.zoomScale < 1.05 {
+                wantsZoom = false
+                setZoomed(false)
+                if wantsLift { applyLift() }
+            }
+        default:
+            break
+        }
+    }
+
     @objc private static func handleTap() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         wantsZoom = !isZoomed
@@ -219,6 +357,7 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     /// 2×, men på stående skjerm (ytre skjerm) så mye at bildet fyller hele høyden – ingen svarte felt.
     private static var targetScale: CGFloat {
         guard let scroll = scrollView else { return zoomScale }
+        if let user = userScale { return wantsLift ? max(user, liftMinScale) : user }
         let video = videoRect
         guard video.width > 1, video.height > 1 else { return zoomScale }
         let fill = max(scroll.bounds.height / video.height, scroll.bounds.width / video.width)
@@ -244,6 +383,7 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
             let vc = StreamFrameViewController.sharedInstance()
             vc?.moonbumRestoreMagnifier(offset: vc?.restingStreamViewOffset() ?? .zero, scale: 1.0, animated: true)
             _ = streamView
+            if wantsLift { applyLift() }
         }
     }
 
@@ -320,12 +460,12 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     private static func clampedToVideo(_ offset: CGPoint) -> CGPoint {
         guard let streamView = streamView, let scroll = scrollView else { return offset }
         let video = streamView.convert(videoRect, to: scroll)
-        func axis(_ value: CGFloat, _ minEdge: CGFloat, _ maxEdge: CGFloat, _ length: CGFloat) -> CGFloat {
+        func axis(_ value: CGFloat, _ minEdge: CGFloat, _ maxEdge: CGFloat, _ length: CGFloat, top: Bool) -> CGFloat {
             let low = minEdge, high = maxEdge - length
-            if high < low { return (low + high) / 2 }
+            if high < low { return top ? low : (low + high) / 2 }   // Løft: bildet helt øverst
             return min(max(value, low), high)
         }
-        return CGPoint(x: axis(offset.x, video.minX, video.maxX, scroll.bounds.width),
-                       y: axis(offset.y, video.minY, video.maxY, scroll.bounds.height))
+        return CGPoint(x: axis(offset.x, video.minX, video.maxX, scroll.bounds.width, top: false),
+                       y: axis(offset.y, video.minY, video.maxY, scroll.bounds.height, top: wantsLift))
     }
 }
