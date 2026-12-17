@@ -8,6 +8,9 @@
 
 #import <Foundation/Foundation.h>
 #import "NativeTouchPointer.h"
+#if !TARGET_OS_TV
+#import "VoidLink-Swift.h" // Moonbum: MoonbumZoom
+#endif
 #include <Limelight.h>
 
 // native touch pointer ojbect that stores & manipulates touch coordinates
@@ -66,6 +69,10 @@ static StreamView* streamView;
         _latestRelativePoint.x = MIN(MAX(_latestRelativePoint.x, 0.0f), streamViewWidth - 1.0f);
         _latestRelativePoint.y = MIN(MAX(_latestRelativePoint.y, 0.0f), streamViewHeight - 1.0f);
     }
+    // Tor (Moonbum, 17.12.2026): zoomet bilde følger den ekte pekeren, så den aldri havner utenfor.
+#if !TARGET_OS_TV
+    if (_useRelativeCoords) [MoonbumZoom cursorMovedTo:_latestRelativePoint];
+#endif
 }
 
 + (void)initContextWithView:(StreamView*)view profile:(OSCProfile*)profile {

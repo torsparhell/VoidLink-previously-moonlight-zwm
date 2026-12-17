@@ -44,6 +44,12 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     private static var iconView: UIImageView?
     private static weak var streamView: StreamView?
     private static var isZoomed = false
+    /// Det Tor sist valgte med knappen. Hver ny strøm starter innzoomet (Tor 17.12.2026),
+    /// og valget huskes når han bytter app og kommer tilbake.
+    private static var wantsZoom = true
+    private static var reZoomPending = false
+    /// Når den ekte pekerposisjonen sist ble meldt (fra NativeTouchPointer).
+    private static var lastPointerUpdate: CFTimeInterval = 0
     /// Der cursoren sist var (der du sist rørte), i streamView-koordinater uten zoom.
     private static var cursor: CGPoint?
     private static var lastFinger: CGPoint?
@@ -64,6 +70,8 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
 
     /// Legger knappen i strømvinduet (og holder den øverst). Kalles fra StreamFrameViewController ved hver layout.
     @objc static func attach(to view: UIView, streamView: StreamView?) {
+        // Ny strøm: start alltid innzoomet.
+        if let sv = streamView, sv !== self.streamView { wantsZoom = true; isZoomed = false; cursor = nil }
         self.streamView = streamView
         let button = self.button ?? makeButton()
         if button.superview !== view {
@@ -93,13 +101,27 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
             }()
             if obs.view !== window { obs.view?.removeGestureRecognizer(obs); window.addGestureRecognizer(obs) }
         }
-        // Høyre kant, et stykke over hjørnet nede til høyre (der er det plass til høyreklikk-widgeten).
+        // Øverst til høyre (Tor 17.12.2026).
         let area = view.bounds.inset(by: view.safeAreaInsets)
         button.center = CGPoint(x: area.maxX - buttonSize / 2 - 10,
-                                y: area.maxY - buttonSize * 1.5 - 24)
-        label.frame = CGRect(x: button.frame.maxX - 220, y: button.frame.minY - 22, width: 220, height: 18)
-        // Bildet kan ha blitt satt tilbake til 1× (f.eks. ved bretting); hold knappen i takt.
-        if isZoomed, let scroll = scrollView, scroll.zoomScale < 1.01 { setZoomed(false) }
+                                y: area.minY + buttonSize / 2 + 10)
+        label.frame = CGRect(x: button.frame.maxX - 220, y: button.frame.maxY + 4, width: 220, height: 18)
+        // VoidLink setter bildet tilbake til 1× (appbytte, bretting, ny strøm). Har Tor valgt zoom, zoom inn igjen.
+        if let scroll = scrollView, scroll.zoomScale < 1.01 {
+            if wantsZoom { scheduleReZoom() } else if isZoomed { isZoomed = false; updateIcon() }
+        }
+    }
+
+    /// Zoomer inn etter at layouten er ferdig (ikke midt i den), når bildet har fått størrelse.
+    private static func scheduleReZoom() {
+        guard !reZoomPending else { return }
+        reZoomPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            reZoomPending = false
+            guard wantsZoom, let scroll = scrollView, scroll.zoomScale < 1.01,
+                  videoRect.width > 1, videoRect.height > 1 else { return }
+            setZoomed(true)
+        }
     }
 
     private static func makeDebugLabel() -> UILabel {
@@ -148,7 +170,8 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
 
     @objc private static func handleTap() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        setZoomed(!isZoomed)
+        wantsZoom = !isZoomed
+        setZoomed(wantsZoom)
     }
 
     private static func updateIcon() {
@@ -160,11 +183,21 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
 
     // MARK: - Zoom
 
+    /// 2×, men på stående skjerm (ytre skjerm) så mye at bildet fyller hele høyden – ingen svarte felt.
+    private static var targetScale: CGFloat {
+        guard let scroll = scrollView else { return zoomScale }
+        let video = videoRect
+        guard video.width > 1, video.height > 1 else { return zoomScale }
+        let fill = max(scroll.bounds.height / video.height, scroll.bounds.width / video.width)
+        return min(max(zoomScale, fill), 10)
+    }
+
     private static func setZoomed(_ zoomed: Bool) {
         isZoomed = zoomed
         updateIcon()
         guard let streamView = streamView, let scroll = scrollView else { return }
         if zoomed {
+            let zoomScale = targetScale
             let anchor = cursor ?? CGPoint(x: videoRect.midX, y: videoRect.midY)
             // Gå via VoidLinks egen forstørrelse, ellers setter VoidLink zoomen tilbake til 1× ved neste layout.
             let vc = StreamFrameViewController.sharedInstance()
@@ -185,6 +218,8 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
 
     /// Fingeren er dratt (dx, dy) skjermpunkter: flytt bildet like mye i samme retning.
     static func dragged(dx: CGFloat, dy: CGFloat) {
+        // Meldes den ekte pekerposisjonen, følger bildet den (cursorMoved) – da brukes ikke fingerdraget.
+        if CACurrentMediaTime() - lastPointerUpdate < 0.5 { return }
         cursorCount += 1
         guard isZoomed, let scroll = scrollView, scroll.zoomScale > 1.01 else { updateDebug(); return }
         let wanted = CGPoint(x: scroll.contentOffset.x + dx * followFactor,
@@ -197,22 +232,31 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
         updateDebug(String(format: "d%.0f o%.0f", dx, scroll.contentOffset.x))
     }
 
-    /// Kalles fra Native Touch når du rører skjermen. `point` er i streamView-koordinater.
+    /// Kalles fra NativeTouchPointer hver gang pekeren flyttes. `point` er pekerens plass i streamView
+    /// (det PC-en får). Bildet flyttes like langt som pekeren, så den står stille på skjermen og bildet
+    /// følger med en gang. Til slutt sjekkes det at pekeren alltid er godt innenfor det synlige (Tor 17.12.2026).
     @objc static func cursorMoved(to point: CGPoint) {
+        let previous = cursor
         cursor = point
+        lastPointerUpdate = CACurrentMediaTime()
         cursorCount += 1
         guard isZoomed, let streamView = streamView, let scroll = scrollView,
               scroll.zoomScale > 1.01 else {
-            updateDebug(isZoomed ? (scrollView == nil ? "ingen scroll" : "z\(String(format: "%.2f", scrollView?.zoomScale ?? 0))") : "")
+            updateDebug()
             return
         }
-        // Bildet flyttes først når cursoren kommer nær kanten av det synlige, og bare akkurat nok.
-        let viewport = scroll.bounds
-        let follow = viewport.insetBy(dx: viewport.width * 0.2, dy: viewport.height * 0.2)
         let target = streamView.convert(point, to: scroll)
         var offset = scroll.contentOffset
-        offset.x += target.x - min(max(target.x, follow.minX), follow.maxX)
-        offset.y += target.y - min(max(target.y, follow.minY), follow.maxY)
+        if let previous = previous {
+            let before = streamView.convert(previous, to: scroll)
+            offset.x += target.x - before.x
+            offset.y += target.y - before.y
+        }
+        // Pekeren skal aldri havne utenfor: hold den minst 12 % fra kanten av det synlige.
+        let viewport = CGRect(origin: offset, size: scroll.bounds.size)
+        let keep = viewport.insetBy(dx: viewport.width * 0.12, dy: viewport.height * 0.12)
+        offset.x += target.x - min(max(target.x, keep.minX), keep.maxX)
+        offset.y += target.y - min(max(target.y, keep.minY), keep.maxY)
         let clamped = clampedToVideo(offset)
         if abs(clamped.x - scroll.contentOffset.x) > 0.5 || abs(clamped.y - scroll.contentOffset.y) > 0.5 {
             StreamFrameViewController.sharedInstance()?.moonbumRestoreMagnifier(offset: clamped, scale: scroll.zoomScale, animated: false)
