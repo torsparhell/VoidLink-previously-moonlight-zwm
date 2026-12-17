@@ -46,7 +46,7 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     private static var isZoomed = false
     /// Det Tor sist valgte med knappen. Hver ny strøm starter innzoomet (Tor 17.12.2026),
     /// og valget huskes når han bytter app og kommer tilbake.
-    private static var wantsZoom = true
+    private static var wantsZoom = MoonbumHome.startZoomed
     private static var reZoomPending = false
     /// Når den ekte pekerposisjonen sist ble meldt (fra NativeTouchPointer).
     private static var lastPointerUpdate: CFTimeInterval = 0
@@ -72,7 +72,7 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     /// Legger knappen i strømvinduet (og holder den øverst). Kalles fra StreamFrameViewController ved hver layout.
     @objc static func attach(to view: UIView, streamView: StreamView?) {
         // Ny strøm: start alltid innzoomet.
-        if let sv = streamView, sv !== self.streamView { wantsZoom = true; isZoomed = false; cursor = nil; lastPointer = nil }
+        if let sv = streamView, sv !== self.streamView { wantsZoom = MoonbumHome.startZoomed; isZoomed = false; cursor = nil; lastPointer = nil }
         self.streamView = streamView
         let button = self.button ?? makeButton()
         if button.superview !== view {

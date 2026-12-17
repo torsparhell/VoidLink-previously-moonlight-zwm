@@ -24,6 +24,8 @@ Bundle-ID: `no.sparhell.moonbum`, navn på hjemskjermen: «Moonbum».
 
 - **Knappene fra profilen:** høyreklikk-knappen («MouseR», M_RIGHT) legges alltid nede til høyre, og hjulet («Wheel») skjules. (`MoonbumZoom.swift`, `arrangeWidgets`)
 
+- **Egen startskjerm (17.12.2026):** i stedet for VoidLinks store maskinkort: PC-meny øverst (velg, skjul eller vis maskiner; Laptop er skjult), oppløsning som fire valg (Skjerm / 16:10 / 16:9 / Stående), bildefrekvens i meny, eget bitrate-tak for wifi og mobildata (velges ut fra nettet når strømmen starter), «Senk ved dårlig nett», «Start innzoomet», og stor Start-knapp nederst. Valgene her overstyrer VoidLinks egne innstillinger. USB, Legg til maskin, Hjelp og Programmer ligger i prikk-menyen. (`VoidLink/ViewControllers/MoonbumHome.swift`, kroker i `MainFrameViewController.m`, `MoonbumZoom.swift` og `MoonbumBitrate.m`)
+
 ## Ønskeliste (ikke laget ennå)
 - PiP også med Metal.
 - iPhone Duo: riktig oppløsning på begge skjermene, og halv skjerm i Split View.

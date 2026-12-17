@@ -33,6 +33,10 @@
 #import "CustomEdgeSlideGestureRecognizer.h"
 #endif
 #import "VoidLink-Swift.h"
+#if !TARGET_OS_TV
+// Tor (Moonbum, 17.12.2026): startskjermen (MoonbumHome.swift) ligger over VoidLinks maskinkort, som er usynlige.
+static UIViewController *moonbumHomeVC;
+#endif
 
 #if TARGET_OS_TV
 #import <sys/utsname.h>
@@ -321,7 +325,7 @@ static NSMutableSet* hostList;
             NSForegroundColorAttributeName: ThemeManager.textColor // 可选，设置标题颜色
         };*/
         title = [LocalizationHelper localizedStringForKey:
-                      (PublicUtils.isTVOS && self->_hostCollectionVC.items.count>0) ? @"" : @"Hosts" ];
+                      (PublicUtils.isTVOS && self->_hostCollectionVC.items.count>0) ? @"" : @"Moonbum" ];
         //title = nil;
     }
 #if !TARGET_OS_TV
@@ -538,6 +542,7 @@ static NSMutableSet* hostList;
     
     // [self.collectionView removeFromSuperview]; // necessary for new scroll host view reloading mechanism
     self.hostCollectionVC.view.hidden = NO;
+    moonbumHomeVC.view.hidden = NO; // Moonbum
     if (![self isStreaming]) {
         [self.hostCollectionVC refreshVisibleHostCards];
     }
@@ -611,6 +616,9 @@ static NSMutableSet* hostList;
     [self.collectionView reloadData]; //for new scroll host view reloading mechanism
     // [self.view bringSubviewToFront:self.collectionView];
     self.hostCollectionVC.view.hidden = YES;
+#if !TARGET_OS_TV
+    moonbumHomeVC.view.hidden = YES; // Moonbum
+#endif
     self.collectionView.hidden = NO;
     self.collectionView.backgroundColor = ThemeManager.hostViewBackgroundColor;
     //self.view.backgroundColor = [ThemeManager appBackgroundColor];
@@ -1161,6 +1169,9 @@ static NSMutableSet* hostList;
     TemporarySettings* streamSettings = [dataMan getSettings];
     [VideoDecoderRenderer setFrameInterpolationEnabled: streamSettings.framePacingMode.intValue == FramePacingModeInterpolation];
     _streamConfig.frameRate = [streamSettings.framerate intValue];
+#if !TARGET_OS_TV
+    if (MoonbumHome.frameRate > 0) _streamConfig.frameRate = MoonbumHome.frameRate; // Moonbum: valgt på startskjermen
+#endif
     if (@available(iOS 10.3, *)) {
         UIWindow *window = UIApplication.sharedApplication.windows.firstObject;
         NSInteger maximumFramesPerSecond = window.screen.maximumFramesPerSecond;
@@ -1195,6 +1206,12 @@ static NSMutableSet* hostList;
             _streamConfig.width = _streamConfig.height;
             _streamConfig.height = moonbumWidth;
         }
+#if !TARGET_OS_TV
+        // Moonbum: hurtigvalget for oppløsning på startskjermen (Skjerm / 16:10 / 16:9 / Stående).
+        CGSize moonbumSize = [MoonbumHome resolutionWithWidth:_streamConfig.width height:_streamConfig.height];
+        _streamConfig.width = (int)moonbumSize.width;
+        _streamConfig.height = (int)moonbumSize.height;
+#endif
         NSLog(@"target resolution %d, %d", _streamConfig.width, _streamConfig.height);
     }
     
@@ -1210,6 +1227,9 @@ static NSMutableSet* hostList;
 #endif
     
     int bitrateKbps = streamSettings.bitrate.intValue;
+#if !TARGET_OS_TV
+    bitrateKbps = MoonbumHome.bitrateKbps; // Moonbum: eget tak for wifi og mobildata
+#endif
     _streamConfig.bitRate = _streamConfig.usesUSBStreamTunnel ? MIN(bitrateKbps, USBStreamMaxBitrateKbps) : bitrateKbps;
     _streamConfig.optimizeGameSettings = streamSettings.optimizeGames;
     _streamConfig.playAudioOnPC = streamSettings.playAudioOnPC;
@@ -2987,6 +3007,8 @@ static NSMutableSet* hostList;
 #if TARGET_OS_TV
     return @[];
 #else
+    // Tor (Moonbum, 17.12.2026): USB, Legg til maskin og Hjelp samlet i én prikk-meny (sammen med Programmer).
+    return @[[self moonbumMoreButton]];
     NSMutableArray<UIBarButtonItem *> *items = [VLBarButtonItems(_helpButton, _addHostButton) mutableCopy];
     if ([GenericUtils hasTappedUSBWiredStreamingButton] && !_wiredStreamingTipVisible &&
         [USBStreamTunnel detectedHosts].count == 0) return items;
@@ -3445,8 +3467,67 @@ static NSMutableSet* hostList;
     
     // 通知子控制器已添加完成
     [self.hostCollectionVC didMoveToParentViewController:self];
-
+#if !TARGET_OS_TV
+    [self moonbumInstallHome]; // Tor (Moonbum): egen startskjerm i stedet for maskinkortene
+#endif
 }
+
+#if !TARGET_OS_TV
+
+- (void)moonbumInstallHome {
+    self.hostCollectionVC.view.alpha = 0;
+    self.hostCollectionVC.view.userInteractionEnabled = NO;
+    if (moonbumHomeVC == nil) {
+        __weak typeof(self) weakSelf = self;
+        moonbumHomeVC = [MoonbumHome makeViewControllerWithHosts:^NSArray * _Nonnull{
+            NSArray *items = [weakSelf.hostCollectionVC.items copy];
+            return items ?: @[];
+        } start:^(TemporaryHost * _Nonnull host) {
+            [weakSelf launchButtonTappedForHost:host];
+        } wake:^(TemporaryHost * _Nonnull host) {
+            [weakSelf wakeupButtonTappedForHost:host];
+        } pair:^(TemporaryHost * _Nonnull host) {
+            [weakSelf pairButtonTappedForHost:host];
+        }];
+    }
+    if (moonbumHomeVC.parentViewController != self) {
+        [moonbumHomeVC willMoveToParentViewController:nil];
+        [moonbumHomeVC.view removeFromSuperview];
+        [moonbumHomeVC removeFromParentViewController];
+        [self addChildViewController:moonbumHomeVC];
+        moonbumHomeVC.view.translatesAutoresizingMaskIntoConstraints = NO;
+        [self.view addSubview:moonbumHomeVC.view];
+        // På iPhone Duo står navigasjonsknappene i en søyle til høyre; hold innholdet unna den.
+        CGFloat trailing = PublicUtils.isFoldableIPhone ? -64 : 0;
+        [NSLayoutConstraint activateConstraints:@[
+            [moonbumHomeVC.view.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+            [moonbumHomeVC.view.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+            [moonbumHomeVC.view.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+            [moonbumHomeVC.view.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:trailing],
+        ]];
+        [moonbumHomeVC didMoveToParentViewController:self];
+    }
+    [self.view bringSubviewToFront:moonbumHomeVC.view];
+    moonbumHomeVC.view.hidden = _enteredAppView;
+}
+
+- (UIBarButtonItem *)moonbumMoreButton {
+    __weak typeof(self) weakSelf = self;
+    UIMenu *menu = [MoonbumHome moreMenuWithApps:^(TemporaryHost * _Nonnull host) {
+        [weakSelf appButtonTappedForHost:host];
+    } addHost:^{
+        [weakSelf addHostTapped];
+    } usb:^{
+        [weakSelf showDetectedUSBHosts];
+    } help:^{
+        [weakSelf helpButtonTapped];
+    }];
+    UIBarButtonItem *item = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"ellipsis"] menu:menu];
+    item.accessibilityLabel = @"Flere valg";
+    [self applyThemeToNavigationButton:item];
+    return item;
+}
+#endif
 
 -(void) unregisterControllerCallbacks:(GCController*) controller
 {

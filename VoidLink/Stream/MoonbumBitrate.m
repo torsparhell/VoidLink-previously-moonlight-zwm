@@ -76,6 +76,11 @@ NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotif
 }
 
 - (void)start {
+    // Tor (17.12.2026): bryteren «Senk ved dårlig nett» på startskjermen (MoonbumHome, på som standard).
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    if ([defaults objectForKey:@"MoonbumSenkBitrate"] != nil && ![defaults boolForKey:@"MoonbumSenkBitrate"]) {
+        return;
+    }
     if (_ceilingKbps <= kFloorKbps) {
         return; // allerede så lavt at det ikke er noe å senke
     }
