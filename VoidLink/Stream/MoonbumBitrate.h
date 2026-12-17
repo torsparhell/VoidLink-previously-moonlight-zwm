@@ -14,6 +14,15 @@
 @class StreamConfiguration;
 @class Connection;
 
+// Sendes fra StreamFrameViewController når VoidLink melder dårlig forbindelse:
+// da hopper Moonbum rett ned til gulvet (0,5 Mbit/s) i stedet for å trappe ned.
+extern NSString *const MoonbumPoorConnectionNotification;
+// Sendes hver gang bitraten er endret (eller ikke kunne endres).
+// userInfo: @"kbps" (NSNumber, bitraten nå på ledningen),
+//           @"status" (@"ok", @"unsupported", @"denied" eller @"failed"),
+//           @"poor" (NSNumber BOOL, YES når endringen kom av dårlig forbindelse).
+extern NSString *const MoonbumBitrateChangedNotification;
+
 @interface MoonbumBitrate : NSObject
 
 - (instancetype)initWithConfig:(StreamConfiguration *)config connection:(Connection *)connection;

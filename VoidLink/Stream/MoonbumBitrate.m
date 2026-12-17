@@ -33,6 +33,9 @@ static const double kRaiseFactor          = 1.20;  // øk med 20 % om gangen
 static const double kMaxRaiseWaitSeconds  = 60.0;  // feilet en økning, vent lenger neste gang (inntil 60 s)
 static const int    kFloorKbps            = 500;   // aldri lavere enn 0,5 Mbit/s (på ledningen) – Tor 16.12: må under 2 Mbit/s
 
+NSString *const MoonbumPoorConnectionNotification = @"MoonbumPoorConnectionNotification";
+NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotification";
+
 @implementation MoonbumBitrate {
     StreamConfiguration *_config;
     __weak Connection *_connection;
@@ -42,6 +45,10 @@ static const int    kFloorKbps            = 500;   // aldri lavere enn 0,5 Mbit/
     atomic_bool _stopped;
 
     BOOL _supported;
+    BOOL _capsChecked;     // har spurt PC-en om den kan endre bitrate
+    BOOL _denied;          // PC-en sa nei (mangler «View stream» i Vibepollo)
+    BOOL _pendingPoor;     // dårlig forbindelse kom før PC-en hadde svart
+    id _poorObserver;
     int _ceilingKbps;      // bitraten Tor har valgt i innstillingene (taket)
     int _currentKbps;      // bitraten vi sist ba om (på ledningen)
     CFTimeInterval _lastStatsEnd;
@@ -72,6 +79,17 @@ static const int    kFloorKbps            = 500;   // aldri lavere enn 0,5 Mbit/
     if (_ceilingKbps <= kFloorKbps) {
         return; // allerede så lavt at det ikke er noe å senke
     }
+    __weak MoonbumBitrate *weakObs = self;
+    _poorObserver = [[NSNotificationCenter defaultCenter] addObserverForName:MoonbumPoorConnectionNotification
+                                                                      object:nil
+                                                                       queue:nil
+                                                                  usingBlock:^(NSNotification *note) {
+        MoonbumBitrate *strong = weakObs;
+        if (!strong || [strong isStopped]) return;
+        dispatch_async(strong->_queue, ^{
+            [strong poorConnection];
+        });
+    }];
     _hMan = [[HttpManager alloc] initWithAddress:_config.host httpsPort:_config.httpsPort serverCert:_config.serverCert];
     if (_config.usesUSBStreamTunnel || _config.easyTierEndpoint.length) {
         _hMan.requiresPinnedServer = YES;
@@ -84,6 +102,10 @@ static const int    kFloorKbps            = 500;   // aldri lavere enn 0,5 Mbit/
 
 - (void)stop {
     atomic_store(&_stopped, true);
+    if (_poorObserver) {
+        [[NSNotificationCenter defaultCenter] removeObserver:_poorObserver];
+        _poorObserver = nil;
+    }
     [_hMan cancelRequests];
     dispatch_async(_queue, ^{
         if (self->_timer) {
@@ -119,7 +141,12 @@ static const int    kFloorKbps            = 500;   // aldri lavere enn 0,5 Mbit/
         }
     }
 
+    _capsChecked = YES;
     if (!supported) {
+        if (_pendingPoor) {
+            _pendingPoor = NO;
+            [self postKbps:_currentKbps status:@"unsupported" poor:YES];
+        }
         Log(LOG_I, @"Moonbum bitrate: PC-en kan ikke endre bitrate underveis (vanlig Sunshine?) – fast bitrate %d kbps", _ceilingKbps);
         return;
     }
@@ -136,6 +163,46 @@ static const int    kFloorKbps            = 500;   // aldri lavere enn 0,5 Mbit/
         [weakSelf tick];
     });
     dispatch_resume(_timer);
+
+    if (_pendingPoor) {
+        _pendingPoor = NO;
+        [self poorConnection];
+    }
+}
+
+#pragma mark - Dårlig forbindelse: rett ned til gulvet
+
+// Kalles på _queue. Tor 17.12.2026: ved «Poor connection to PC» skal den bare
+// kutte til 0,5 Mbit/s og vise det – ikke trappe ned 70 % om gangen.
+- (void)poorConnection {
+    if ([self isStopped]) return;
+    if (!_capsChecked) {
+        _pendingPoor = YES; // PC-en har ikke svart ennå – gjør det når den har
+        return;
+    }
+    if (!_supported) {
+        [self postKbps:_currentKbps status:(_denied ? @"denied" : @"unsupported") poor:YES];
+        return;
+    }
+    if (_currentKbps <= kFloorKbps) {
+        [self postKbps:_currentKbps status:@"ok" poor:YES]; // allerede nede – vis det likevel
+        return;
+    }
+    CFTimeInterval now = CACurrentMediaTime();
+    if (_lastRaise > 0 && now - _lastRaise < 10) {
+        _raiseWait = MIN(_raiseWait * 2, kMaxRaiseWaitSeconds);
+    }
+    Log(LOG_I, @"Moonbum bitrate: dårlig forbindelse – kutter %d → %d kbps", _currentKbps, kFloorKbps);
+    [self applyKbps:kFloorKbps now:now poor:YES];
+    _badStreak = 0;
+    _goodStreak = 0;
+}
+
+- (void)postKbps:(int)kbps status:(NSString *)status poor:(BOOL)poor {
+    NSDictionary *info = @{@"kbps": @(kbps), @"status": status, @"poor": @(poor)};
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:MoonbumBitrateChangedNotification object:nil userInfo:info];
+    });
 }
 
 #pragma mark - Regulatoren
@@ -180,7 +247,7 @@ static const int    kFloorKbps            = 500;   // aldri lavere enn 0,5 Mbit/
         int target = (int)(_currentKbps * (severe ? kSevereLowerFactor : kLowerFactor));
         target = MAX(target, kFloorKbps);
         Log(LOG_I, @"Moonbum bitrate: senker %d → %d kbps (tap %.0f %%, ping %u ms)", _currentKbps, target, loss * 100, rtt);
-        [self applyKbps:target now:now];
+        [self applyKbps:target now:now poor:NO];
         _badStreak = 0;
         return;
     }
@@ -189,7 +256,7 @@ static const int    kFloorKbps            = 500;   // aldri lavere enn 0,5 Mbit/
     if (_goodStreak >= _raiseWait && now - _lastChange >= _raiseWait && _currentKbps < _ceilingKbps) {
         int target = MIN((int)(_currentKbps * kRaiseFactor), _ceilingKbps);
         Log(LOG_I, @"Moonbum bitrate: øker %d → %d kbps", _currentKbps, target);
-        [self applyKbps:target now:now];
+        [self applyKbps:target now:now poor:NO];
         _lastRaise = now;
         _goodStreak = 0;
         // Holder økningen i et halvt minutt, går ventetiden sakte ned igjen.
@@ -197,7 +264,7 @@ static const int    kFloorKbps            = 500;   // aldri lavere enn 0,5 Mbit/
     }
 }
 
-- (void)applyKbps:(int)wireKbps now:(CFTimeInterval)now {
+- (void)applyKbps:(int)wireKbps now:(CFTimeInterval)now poor:(BOOL)poor {
     // Vibepollo setter tallet rett på koderen. Trekk fra plass til lyd,
     // pakkehoder og feilretting, som PC-en gjør selv ved oppstart.
     // Ved lave bitrater er fast fradrag på 500 kbps for mye: bruk høyst en fjerdedel.
@@ -215,12 +282,17 @@ static const int    kFloorKbps            = 500;   // aldri lavere enn 0,5 Mbit/
     _lastChange = now;
     if (resp.statusCode == 200) {
         _currentKbps = wireKbps;
+        [self postKbps:wireKbps status:@"ok" poor:poor];
         return;
     }
     Log(LOG_W, @"Moonbum bitrate: PC-en avviste %d kbps (%ld: %@)", encoderKbps, (long)resp.statusCode, resp.statusMessage);
     if (resp.statusCode == 403) {
         // Mangler tillatelsen «View stream» i Vibepollo – ikke mas videre denne økten.
         _supported = NO;
+        _denied = YES;
+        [self postKbps:_currentKbps status:@"denied" poor:poor];
+    } else if (poor) {
+        [self postKbps:_currentKbps status:@"failed" poor:YES];
     }
 }
 

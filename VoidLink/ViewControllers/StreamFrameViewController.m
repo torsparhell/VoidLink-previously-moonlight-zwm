@@ -29,6 +29,7 @@
 #import "LocalizationHelper.h"
 #import "VoidLink-Swift.h"
 #import "NativeTouchPointer.h"
+#import "MoonbumBitrate.h" // Moonbum: variabel bitrate
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -115,6 +116,8 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
     NSTimer *_statsUpdateTimer;
     PaddedLabel *_overlayView;
     PaddedLabel *_transientHUDView;
+    BOOL _moonbumPoor;            // Moonbum: «dårlig forbindelse» vises nå
+    NSUInteger _moonbumHUDSeq;    // Moonbum: skjuler bare egen bitrate-melding
     ToolboxViewController* toolBoxViewController;
 #if !TARGET_OS_TV
     FloatingKeyboardButton* _floatingKeyboardButton;
@@ -843,6 +846,12 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
     
     GenericUtils.pencilInStreaming = false;
     
+    // Moonbum: vis bitraten når den endres (Tor 17.12.2026)
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(moonbumBitrateChanged:)
+                                                 name:MoonbumBitrateChangedNotification
+                                               object:nil];
+
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(updateContentOffsetAndScale:)
                                                  name:@"GameProfileSelectedNotification"
@@ -2213,6 +2222,12 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
 - (void)connectionStatusUpdate:(int)status {
     Log(LOG_W, @"Connection status update: %d", status);
 
+    // Moonbum: ved dårlig forbindelse kuttes bitraten rett til 0,5 Mbit/s
+    // (MoonbumBitrate), også når statistikk-overlegget står på.
+    if (status == CONN_STATUS_POOR) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:MoonbumPoorConnectionNotification object:nil];
+    }
+
     // The stats overlay takes precedence over these warnings
     if (_statsUpdateTimer != nil) {
         return;
@@ -2221,17 +2236,65 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
     dispatch_async(dispatch_get_main_queue(), ^{
         switch (status) {
             case CONN_STATUS_OKAY:
+                self->_moonbumPoor = NO;
                 [self updateOverlayText:nil];
                 break;
                 
             case CONN_STATUS_POOR:
-                if (self->_streamConfig.bitRate > 5000) {
-                    [self updateOverlayText:[LocalizationHelper localizedStringForKey:@"Slow connection to PC, Reduce your bitrate"]];
-                }
-                else {
-                    [self updateOverlayText:[LocalizationHelper localizedStringForKey:@"Poor connection to PC"]];
-                }
+                // Moonbum: teksten byttes til bitraten når PC-en har svart (moonbumBitrateChanged:)
+                self->_moonbumPoor = YES;
+                [self updateOverlayText:@"Dårlig forbindelse til PC-en"];
                 break;
+        }
+    });
+}
+
+#pragma mark - Moonbum: vis bitraten
+
+static NSString *MoonbumMbit(int kbps) {
+    double mbit = kbps / 1000.0;
+    NSString *tall = (fmod(mbit, 1.0) < 0.05 || fmod(mbit, 1.0) > 0.95)
+        ? [NSString stringWithFormat:@"%.0f", round(mbit)]
+        : [NSString stringWithFormat:@"%.1f", mbit];
+    return [[tall stringByReplacingOccurrencesOfString:@"." withString:@","] stringByAppendingString:@" Mbit/s"];
+}
+
+// Kommer på hovedtråden fra MoonbumBitrate.
+- (void)moonbumBitrateChanged:(NSNotification *)note {
+    int kbps = [note.userInfo[@"kbps"] intValue];
+    NSString *status = note.userInfo[@"status"];
+    BOOL poor = [note.userInfo[@"poor"] boolValue];
+
+    NSString *text;
+    if ([status isEqualToString:@"ok"]) {
+        text = poor ? [NSString stringWithFormat:@"Dårlig forbindelse – bitrate kuttet til %@", MoonbumMbit(kbps)]
+                    : [NSString stringWithFormat:@"Bitrate %@", MoonbumMbit(kbps)];
+    } else if ([status isEqualToString:@"denied"]) {
+        text = [NSString stringWithFormat:@"Dårlig forbindelse – Vibepollo nekter å senke bitraten (gi Moonbum «View stream»). Står på %@", MoonbumMbit(kbps)];
+    } else if ([status isEqualToString:@"unsupported"]) {
+        text = [NSString stringWithFormat:@"Dårlig forbindelse – PC-en kan ikke senke bitraten underveis. Står på %@", MoonbumMbit(kbps)];
+    } else {
+        text = [NSString stringWithFormat:@"Dårlig forbindelse – fikk ikke senket bitraten. Står på %@", MoonbumMbit(kbps)];
+    }
+
+    if (_statsUpdateTimer != nil) {
+        return; // statistikk-overlegget viser bitraten fra før
+    }
+
+    if (poor && _moonbumPoor) {
+        // Står så lenge forbindelsen er dårlig, som VoidLinks egen melding
+        [self updateOverlayText:text];
+        return;
+    }
+
+    // Ellers: kort melding øverst til venstre i 4 sekunder
+    NSUInteger seq = ++_moonbumHUDSeq;
+    [self updateTransientHUDText:text];
+    __weak StreamFrameViewController *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        StreamFrameViewController *strong = weakSelf;
+        if (strong && strong->_moonbumHUDSeq == seq) {
+            [strong updateTransientHUDText:nil];
         }
     });
 }
