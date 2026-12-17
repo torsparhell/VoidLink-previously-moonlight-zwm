@@ -50,6 +50,7 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     private static var reZoomPending = false
     /// Når den ekte pekerposisjonen sist ble meldt (fra NativeTouchPointer).
     private static var lastPointerUpdate: CFTimeInterval = 0
+    private static var lastPointer: CGPoint?
     /// Der cursoren sist var (der du sist rørte), i streamView-koordinater uten zoom.
     private static var cursor: CGPoint?
     private static var lastFinger: CGPoint?
@@ -71,7 +72,7 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     /// Legger knappen i strømvinduet (og holder den øverst). Kalles fra StreamFrameViewController ved hver layout.
     @objc static func attach(to view: UIView, streamView: StreamView?) {
         // Ny strøm: start alltid innzoomet.
-        if let sv = streamView, sv !== self.streamView { wantsZoom = true; isZoomed = false; cursor = nil }
+        if let sv = streamView, sv !== self.streamView { wantsZoom = true; isZoomed = false; cursor = nil; lastPointer = nil }
         self.streamView = streamView
         let button = self.button ?? makeButton()
         if button.superview !== view {
@@ -89,7 +90,8 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
                 o.onTouch = { touch, isNew in
                     guard let sv = MoonbumZoom.streamView, touch.view !== MoonbumZoom.button,
                           touch.view?.isDescendant(of: MoonbumZoom.button ?? UIView()) != true else { return }
-                    MoonbumZoom.cursor = touch.location(in: sv)
+                    // Meldes den ekte pekeren, er den fasit – ikke fingerens plass.
+                    if CACurrentMediaTime() - MoonbumZoom.lastPointerUpdate > 0.5 { MoonbumZoom.cursor = touch.location(in: sv) }
                     // Du drar som på en styreflate: cursoren følger fingerens bevegelse, ikke fingerens plass.
                     // Bildet glir derfor med en gang i samme retning som du drar.
                     let now = touch.location(in: nil)
@@ -106,10 +108,39 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
         button.center = CGPoint(x: area.maxX - buttonSize / 2 - 10,
                                 y: area.minY + buttonSize / 2 + 10)
         label.frame = CGRect(x: button.frame.maxX - 220, y: button.frame.maxY + 4, width: 220, height: 18)
+        arrangeWidgets(in: view, area: area)
         // VoidLink setter bildet tilbake til 1× (appbytte, bretting, ny strøm). Har Tor valgt zoom, zoom inn igjen.
         if let scroll = scrollView, scroll.zoomScale < 1.01 {
             if wantsZoom { scheduleReZoom() } else if isZoomed { isZoomed = false; updateIcon() }
         }
+    }
+
+    // MARK: - Knappene fra profilen (Tor 17.12.2026)
+
+    /// Høyreklikk («MouseR», M_RIGHT) står nede til høyre, og hjulet («Wheel») vises ikke.
+    private static func arrangeWidgets(in view: UIView, area: CGRect) {
+        for widget in widgets(in: view) {
+            let cmd = widget.cmdString.uppercased()
+            let label = widget.widgetLabel.lowercased()
+            if cmd.contains("M_RIGHT") || label == "mouser" {
+                let size = widget.bounds.size
+                let center = CGPoint(x: area.maxX - size.width / 2 - 10, y: area.maxY - size.height / 2 - 10)
+                if let parent = widget.superview {
+                    widget.center = parent.convert(center, from: view)
+                }
+            } else if ["MOUSEWHEEL", "WHEEL", "DISCRETEWHEEL", "DSWHEEL"].contains(widget.touchPadString.uppercased())
+                        || cmd == "MOUSEWHEEL" || cmd == "WHEEL" || label == "wheel" {
+                widget.isHidden = true
+            }
+        }
+    }
+
+    private static func widgets(in view: UIView) -> [OnScreenWidgetView] {
+        var found: [OnScreenWidgetView] = []
+        for sub in view.subviews where !(sub is UIScrollView) {
+            if let w = sub as? OnScreenWidgetView { found.append(w) } else { found += widgets(in: sub) }
+        }
+        return found
     }
 
     /// Zoomer inn etter at layouten er ferdig (ikke midt i den), når bildet har fått størrelse.
@@ -236,7 +267,8 @@ private final class MoonbumTouchObserver: UIGestureRecognizer, UIGestureRecogniz
     /// (det PC-en får). Bildet flyttes like langt som pekeren, så den står stille på skjermen og bildet
     /// følger med en gang. Til slutt sjekkes det at pekeren alltid er godt innenfor det synlige (Tor 17.12.2026).
     @objc static func cursorMoved(to point: CGPoint) {
-        let previous = cursor
+        let previous = lastPointer
+        lastPointer = point
         cursor = point
         lastPointerUpdate = CACurrentMediaTime()
         cursorCount += 1

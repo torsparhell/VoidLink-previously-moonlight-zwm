@@ -22,6 +22,8 @@ Bundle-ID: `no.sparhell.moonbum`, navn på hjemskjermen: «Moonbum».
 
 - **Variabel bitrate:** senker bitraten mens strømmen går når nettet blir dårlig (tapte bilder eller økende ping), og øker den sakte igjen opp til bitraten i innstillingene. Bildet fryser ikke. Krever **Vibepollo 1.18 eller nyere** på PC-en (endepunktene `/api/abr/capabilities` og `/bitrate`); mot vanlig Sunshine gjør den ingenting. I Vibepollo må telefonen ha tillatelsen «View stream» (Client Management). Gulv 0,5 Mbit/s. Melder VoidLink «dårlig forbindelse», kuttes bitraten rett til 0,5 Mbit/s, og meldingen øverst viser «Dårlig forbindelse – bitrate kuttet til 0,5 Mbit/s» (eller hvorfor den ikke kunne senkes). Senere endringer vises kort øverst til venstre («Bitrate 1,2 Mbit/s»). (`VoidLink/Stream/MoonbumBitrate.h/.m`, krok i `StreamManager.m` og `StreamFrameViewController.m`)
 
+- **Knappene fra profilen:** høyreklikk-knappen («MouseR», M_RIGHT) legges alltid nede til høyre, og hjulet («Wheel») skjules. (`MoonbumZoom.swift`, `arrangeWidgets`)
+
 ## Ønskeliste (ikke laget ennå)
 - PiP også med Metal.
 - iPhone Duo: riktig oppløsning på begge skjermene, og halv skjerm i Split View.
