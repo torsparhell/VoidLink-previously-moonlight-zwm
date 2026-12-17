@@ -184,7 +184,8 @@ final class MoonbumHomeModel: ObservableObject {
     }
 
     func hide(_ host: TemporaryHost) {
-        guard let name = host.name, !hidden.contains(name) else { return }
+        let name: String = host.name
+        guard !name.isEmpty, !hidden.contains(name) else { return }
         hidden.append(name)
         if selectedUUID == host.uuid { selectedUUID = nil }
     }
