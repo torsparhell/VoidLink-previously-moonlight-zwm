@@ -79,8 +79,6 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
         get { UserDefaults.standard.bool(forKey: "MoonbumLift") }
         set { UserDefaults.standard.set(newValue, forKey: "MoonbumLift") }
     }
-    /// VoidLinks egen «stående posisjon» før Løft ble slått på (brukes uten zoom).
-    private static var savedPortraitPercent: CGFloat?
     /// Svarte felt over og under det løftede bildet når det er zoomet. Slipper berøringene gjennom,
     /// så det svarte feltet er styreflate som resten (rettet 18.12.2026: med zoom som fylte hele
     /// høyden fantes det ikke noe svart felt, og Løft gjorde ingenting).
@@ -154,6 +152,7 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
         lift.center = CGPoint(x: button.center.x, y: button.frame.maxY + 8 + buttonSize / 2)
         label.frame = CGRect(x: button.frame.maxX - 220, y: lift.frame.maxY + 4, width: 220, height: 18)
         arrangeWidgets(in: view, area: area)
+        resetOldLiftOffset()
         updateLiftMask()
         NativeTouchPointer.moonbumSetVideoRect(videoRect)
         // VoidLink setter bildet tilbake til 1× (appbytte, bretting, ny strøm). Har Tor valgt zoom, zoom inn igjen.
@@ -283,22 +282,26 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
         applyLift()
     }
 
-    /// Legger bildet øverst (eller tilbake i midten) for det som vises nå.
+    /// Legger bildet øverst (eller tilbake i midten). Løft virker bare med zoom: da dekker strømbildet hele
+    /// skjermen, også det svarte feltet, så berøringene der går til PC-en. Uten zoom lå feltet utenfor
+    /// strømbildet og ble tatt av VoidLinks rulling (bildet svisjet sidelengs og pekeren døde, Tor 19.12.2026).
+    /// Slås Løft på uten zoom, zoomes det derfor inn.
     private static func applyLift() {
-        guard let scroll = scrollView, let vc = StreamFrameViewController.sharedInstance() else { return }
-        if isZoomed, scroll.zoomScale > 1.01 {
-            // Zoom på nytt inn i det løftede feltet (eller hele skjermen), midt på pekeren.
-            setZoomed(true)
-        } else {
-            // Uten zoom: bruk VoidLinks egen «stående posisjon» (helt opp = 100 %).
-            if wantsLift {
-                if savedPortraitPercent == nil { savedPortraitPercent = vc.portraitStreamOffsetPercent() }
-                vc.updatePortraitStreamOffset(percent: 100)
-            } else {
-                vc.updatePortraitStreamOffset(percent: savedPortraitPercent ?? 0)
-                savedPortraitPercent = nil
-            }
-        }
+        guard let scroll = scrollView else { return }
+        if wantsLift, !(isZoomed && scroll.zoomScale > 1.01) { wantsZoom = true }
+        if isZoomed || wantsLift { setZoomed(true) } else { updateLiftMask() }
+    }
+
+    /// Laveste zoom med bildet løftet: under 2× dekker ikke strømbildet lenger hele det svarte feltet.
+    private static let liftMinScale: CGFloat = 2.0
+
+    /// 0.1.17 brukte VoidLinks «stående posisjon» 100 % for Løft, og den ble lagret. Sett den tilbake én gang.
+    private static func resetOldLiftOffset() {
+        let key = "MoonbumLiftOffsetReset"
+        guard !UserDefaults.standard.bool(forKey: key),
+              let vc = StreamFrameViewController.sharedInstance() else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        vc.updatePortraitStreamOffset(percent: 0)
     }
 
     /// Det synlige feltet med Løft på og zoom: like høyt som bildet uten zoom, øverst (under kamera-
@@ -351,6 +354,7 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
         case .changed:
             var scale = pinchStartScale * pow(max(g.scale, 0.01), pinchDamping)
             scale = min(max(scale, 1), maxUserScale)
+            if wantsLift { scale = max(scale, liftMinScale) }
             vc.moonbumRestoreMagnifier(offset: scroll.contentOffset, scale: scale, animated: false)
             let p = sv.convert(pinchAnchor, to: scroll)
             let wanted = CGPoint(x: p.x - pinchAnchorOnScreen.x, y: p.y - pinchAnchorOnScreen.y)
@@ -364,7 +368,6 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
             if scroll.zoomScale < 1.05 {
                 wantsZoom = false
                 setZoomed(false)
-                if wantsLift { applyLift() }
             }
             updateLiftMask()
         default:
@@ -390,13 +393,14 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
     /// 2×, men på stående skjerm (ytre skjerm) så mye at bildet fyller hele høyden – ingen svarte felt.
     private static var targetScale: CGFloat {
         guard let scroll = scrollView else { return zoomScale }
-        if let user = userScale { return user }
+        if let user = userScale { return wantsLift ? max(user, liftMinScale) : user }
         let video = videoRect
         guard video.width > 1, video.height > 1 else { return zoomScale }
         // Med Løft fyller zoomen det løftede feltet, ikke hele høyden.
         let height = wantsLift ? min(scroll.bounds.height, video.height) : scroll.bounds.height
         let fill = max(height / video.height, scroll.bounds.width / video.width)
-        return min(max(zoomScale, fill), 10)
+        let scale = min(max(zoomScale, fill), 10)
+        return wantsLift ? max(scale, liftMinScale) : scale
     }
 
     private static func setZoomed(_ zoomed: Bool) {
@@ -421,7 +425,6 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
             vc?.moonbumRestoreMagnifier(offset: vc?.restingStreamViewOffset() ?? .zero, scale: 1.0, animated: true)
             _ = streamView
             updateLiftMask()
-            if wantsLift { applyLift() }
         }
     }
 
