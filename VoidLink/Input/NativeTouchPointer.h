@@ -21,6 +21,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) bool useRelativeCoords;
 
 
+// Tor (Moonbum): selve bildet i streamView (uten zoom). Pekeren holdes innenfor dette, som PC-en gjør.
++ (void)moonbumSetVideoRect:(CGRect)rect;
 + (void)initContextWithView:(StreamView*)view profile:(OSCProfile*)profile;
 + (void)cleanUpContext;
 
