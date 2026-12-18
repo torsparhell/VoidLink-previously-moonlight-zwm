@@ -287,9 +287,23 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
     /// strømbildet og ble tatt av VoidLinks rulling (bildet svisjet sidelengs og pekeren døde, Tor 19.12.2026).
     /// Slås Løft på uten zoom, zoomes det derfor inn.
     private static func applyLift() {
-        guard let scroll = scrollView else { return }
-        if wantsLift, !(isZoomed && scroll.zoomScale > 1.01) { wantsZoom = true }
-        if isZoomed || wantsLift { setZoomed(true) } else { updateLiftMask() }
+        guard let scroll = scrollView, let vc = StreamFrameViewController.sharedInstance() else { return }
+        guard isZoomed, scroll.zoomScale > 1.01 else {
+            if wantsLift { wantsZoom = true; setZoomed(true) } else { updateLiftMask() }
+            return
+        }
+        // Omvendt reachability (Tor 19.12.2026): det du ser flyttes opp, så nederste del havner rett over
+        // det svarte feltet – ikke bare et svart felt over bunnen.
+        var scale = scroll.zoomScale
+        if wantsLift, scale < liftMinScale {
+            scale = liftMinScale
+            vc.moonbumRestoreMagnifier(offset: scroll.contentOffset, scale: scale, animated: false)
+        }
+        let shift = scroll.bounds.height - viewport(lifted: true).maxY
+        var offset = scroll.contentOffset
+        offset.y += wantsLift ? shift : -shift
+        vc.moonbumRestoreMagnifier(offset: clampedToVideo(offset), scale: scale, animated: true)
+        updateLiftMask()
     }
 
     /// Laveste zoom med bildet løftet: under 2× dekker ikke strømbildet lenger hele det svarte feltet.
@@ -306,10 +320,12 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
 
     /// Det synlige feltet med Løft på og zoom: like høyt som bildet uten zoom, øverst (under kamera-
     /// øya). Uten Løft, uten zoom eller uten svart felt: hele skjermen.
-    private static var viewport: CGRect {
+    private static var viewport: CGRect { viewport(lifted: wantsLift) }
+
+    private static func viewport(lifted: Bool) -> CGRect {
         guard let scroll = scrollView else { return .zero }
         let full = CGRect(origin: .zero, size: scroll.bounds.size)
-        guard wantsLift, isZoomed, scroll.zoomScale > 1.01 else { return full }
+        guard lifted, isZoomed, scroll.zoomScale > 1.01 else { return full }
         let h = videoRect.height
         guard h > 1, full.height - h > 1 else { return full }
         let top = min(max(scroll.safeAreaInsets.top, 0), full.height - h)
