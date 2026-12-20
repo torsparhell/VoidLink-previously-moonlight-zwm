@@ -292,16 +292,18 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
             if wantsLift { wantsZoom = true; setZoomed(true) } else { updateLiftMask() }
             return
         }
-        // Omvendt reachability (Tor 19.12.2026): det du ser flyttes opp, så nederste del havner rett over
-        // det svarte feltet – ikke bare et svart felt over bunnen.
+        // Løft flytter bildet opp til toppen og ikke lenger (Tor 21.12.2026: «ikke hev bildet så mye at det
+        // går utenfor toppen»). Det du så, står igjen; bare det svarte feltet over flyttes ned under bildet.
         var scale = scroll.zoomScale
         if wantsLift, scale < liftMinScale {
             scale = liftMinScale
             vc.moonbumRestoreMagnifier(offset: scroll.contentOffset, scale: scale, animated: false)
         }
-        let shift = scroll.bounds.height - viewport(lifted: true).maxY
         var offset = scroll.contentOffset
-        offset.y += wantsLift ? shift : -shift
+        if wantsLift, let sv = streamView {
+            let pictureTop = sv.convert(videoRect, to: scroll).minY - offset.y
+            offset.y += max(0, pictureTop - viewport(lifted: true).minY)
+        }
         vc.moonbumRestoreMagnifier(offset: clampedToVideo(offset), scale: scale, animated: true)
         updateLiftMask()
     }
@@ -318,17 +320,20 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
         vc.updatePortraitStreamOffset(percent: 0)
     }
 
-    /// Det synlige feltet med Løft på og zoom: like høyt som bildet uten zoom, øverst (under kamera-
-    /// øya). Uten Løft, uten zoom eller uten svart felt: hele skjermen.
+    /// Det synlige feltet med Løft på og zoom: øverst (under kamera-øya), like høyt som det zoomede bildet
+    /// er på skjermen, så hele bildet vises og bare flyttes opp. Fyller det zoomede bildet hele høyden,
+    /// er feltet like høyt som bildet uten zoom. Uten Løft, uten zoom eller uten svart felt: hele skjermen.
     private static var viewport: CGRect { viewport(lifted: wantsLift) }
 
     private static func viewport(lifted: Bool) -> CGRect {
         guard let scroll = scrollView else { return .zero }
         let full = CGRect(origin: .zero, size: scroll.bounds.size)
         guard lifted, isZoomed, scroll.zoomScale > 1.01 else { return full }
-        let h = videoRect.height
+        let zoomedH = videoRect.height * scroll.zoomScale
+        let safeTop = max(scroll.safeAreaInsets.top, 0)
+        let h = zoomedH < full.height - safeTop - 1 ? zoomedH : videoRect.height
         guard h > 1, full.height - h > 1 else { return full }
-        let top = min(max(scroll.safeAreaInsets.top, 0), full.height - h)
+        let top = min(safeTop, full.height - h)
         return CGRect(x: 0, y: top, width: full.width, height: h)
     }
 
