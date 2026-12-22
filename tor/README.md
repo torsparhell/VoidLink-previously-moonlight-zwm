@@ -33,6 +33,7 @@ Bundle-ID: `no.sparhell.moonbum`, navn på hjemskjermen: «Moonbum».
 
 - **Bildet følger museflaten (0.1.23, 22.12.2026, ikke prøvd på telefonen):** museflaten («MOUSEPAD») i profilen sender relative musebevegelser utenom `NativeTouchPointer`. Bildet fulgte da fingeren med fast faktor 1,5, mens PC-en flyttet pekeren lenger. Nå flyttes bildet like langt som det som ble sendt (`MoonbumZoom.mouseSent`). Første bevegelse i hver strøm legger pekeren midt i det synlige, fordi PC-en ikke forteller hvor den er. Krever at museakselerasjonen i Windows er av: `visning/musaks/` i kal-pdabl66y.
 - **Vern mot ødelagte pakker (0.1.23):** `tor/patches/03`–`06`, fra moonlight-common-c. Hver fil sier hva den gjør. Fjern dem når VoidLink har tatt dem inn selv.
+- **Akselerasjon på indre skjerm (0.1.25, 23.12.2026, ikke prøvd på telefonen):** museakselerasjonen i Windows er av mens Moonbum er koblet til (`visning/musaks/`). På indre skjerm lager Moonbum den samme kurven selv, på ytre er den av. Byttes når du bretter. (`MoonbumAcceleration` i `MoonbumZoom.swift`, brukt i `OnScreenWidgetView.swift`)
 
 ## Ønskeliste (ikke laget ennå)
 - PiP også med Metal.

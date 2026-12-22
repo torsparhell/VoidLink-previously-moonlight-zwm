@@ -41,6 +41,45 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 }
 
+/// Museakselerasjon på indre skjerm (Tor 23.12.2026). Den i Windows er slått av mens Moonbum er koblet til
+/// (visning/musaks), for på ytre skjerm må bildet vite nøyaktig hvor pekeren er. På indre skjerm føles det tregt,
+/// så der lager Moonbum den samme kurven selv før bevegelsen sendes. Da vet bildet fortsatt hvor pekeren er.
+/// Ytre skjerm er alltid stående og indre alltid liggende, så formen på skjermen sier hvilken det er.
+enum MoonbumAcceleration {
+    /// Målt i Windows: musepunkter i én hendelse → piksler per punkt (visning/musaks/README.md).
+    private static let curve: [(size: Double, gain: Double)] = [(1, 0.57), (6, 0.90), (15, 1.27), (30, 1.99), (60, 2.33)]
+    private static let lock = NSLock()
+    private static var isOn = false
+    private static var restX = 0.0, restY = 0.0   // brøkdeler av piksler, så sakte bevegelser ikke går tapt
+
+    static func screenIsInner(_ inner: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        guard inner != isOn else { return }
+        isOn = inner
+        restX = 0; restY = 0
+    }
+
+    /// Kalles fra berøringskøen. Gir det som skal sendes til PC-en.
+    static func apply(_ dx: Int, _ dy: Int) -> (Int, Int) {
+        lock.lock(); defer { lock.unlock() }
+        guard isOn, dx != 0 || dy != 0 else { return (dx, dy) }
+        let g = gain((Double(dx * dx + dy * dy)).squareRoot())
+        let x = Double(dx) * g + restX, y = Double(dy) * g + restY
+        let outX = min(max(x.rounded(.towardZero), -32000), 32000), outY = min(max(y.rounded(.towardZero), -32000), 32000)
+        restX = x - x.rounded(.towardZero); restY = y - y.rounded(.towardZero)
+        return (Int(outX), Int(outY))
+    }
+
+    private static func gain(_ size: Double) -> Double {
+        guard size > curve[0].size else { return curve[0].gain }
+        for i in 1..<curve.count where size <= curve[i].size {
+            let a = curve[i - 1], b = curve[i]
+            return a.gain + (b.gain - a.gain) * (size - a.size) / (b.size - a.size)
+        }
+        return curve[curve.count - 1].gain
+    }
+}
+
 @objc class MoonbumZoom: NSObject {
 
     private static let zoomScale: CGFloat = 2.0
@@ -112,6 +151,8 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
         if let sv = streamView, sv !== self.streamView { wantsZoom = MoonbumHome.startZoomed; isZoomed = false; cursor = nil; lastPointer = nil; hasRealPointer = false; lastFinger = nil; mousePoint = nil; lastScale = nil
             DispatchQueue.main.async { profileRestored() } }
         self.streamView = streamView
+        let screen = view.window?.screen.bounds ?? view.bounds
+        MoonbumAcceleration.screenIsInner(screen.width > screen.height)
         let button = self.button ?? makeButton()
         if button.superview !== view {
             button.removeFromSuperview()

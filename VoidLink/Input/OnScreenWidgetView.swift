@@ -2011,12 +2011,15 @@ import ObjectiveC.runtime
         
         if self.inertialScroller.handler == nil {
             self.inertialScroller.handler = {
+                #if os(iOS)
+                let (dx, dy) = MoonbumAcceleration.apply(Int(self.inertialScroller.vector.dx*1.7), Int(self.inertialScroller.vector.dy*1.7)) // Moonbum
+                LiSendMouseMoveEvent(Int16(dx), Int16(dy))
+                MoonbumZoom.mouseSent(dx: dx, dy: dy) // Moonbum
+                #else
                 LiSendMouseMoveEvent(
                     Int16(self.inertialScroller.vector.dx*1.7),
                     Int16(self.inertialScroller.vector.dy*1.7)
                 )
-                #if os(iOS)
-                MoonbumZoom.mouseSent(dx: Int(self.inertialScroller.vector.dx*1.7), dy: Int(self.inertialScroller.vector.dy*1.7)) // Moonbum
                 #endif
             }
         }
@@ -3057,7 +3060,11 @@ import ObjectiveC.runtime
                     self.weightedDeltaX = Int(self.deltaX * 1.7 * self.sensitivityFactorX)
                     self.weightedDeltaY = Int(self.deltaY * 1.7 * self.sensitivityFactorY)
                     if self.firstTouchMoved, !self.scrollEventSent {
+                        #if os(iOS)
+                        let (dx, dy) = MoonbumAcceleration.apply(self.weightedDeltaX, self.weightedDeltaY) // Moonbum: akselerasjon på indre skjerm
+                        #else
                         let (dx, dy) = (self.weightedDeltaX, self.weightedDeltaY)
+                        #endif
                         LiSendMouseMoveEvent(Int16(dx), Int16(dy))
                         #if os(iOS)
                         MoonbumZoom.mouseSent(dx: dx, dy: dy) // Moonbum: bildet følger det PC-en får
@@ -3071,7 +3078,11 @@ import ObjectiveC.runtime
                     self.weightedDeltaX = Int(self.deltaX * 1.7 * self.sensitivityFactorX)
                     self.weightedDeltaY = Int(self.deltaY * 1.7 * self.sensitivityFactorY)
                     if self.firstTouchMoved {
+                        #if os(iOS)
+                        let (dx, dy) = MoonbumAcceleration.apply(self.weightedDeltaX, self.weightedDeltaY) // Moonbum: akselerasjon på indre skjerm
+                        #else
                         let (dx, dy) = (self.weightedDeltaX, self.weightedDeltaY)
+                        #endif
                         LiSendMouseMoveEvent(Int16(dx), Int16(dy))
                         #if os(iOS)
                         MoonbumZoom.mouseSent(dx: dx, dy: dy) // Moonbum
