@@ -211,6 +211,9 @@ final class LayoutOnScreenControlsViewController: UIViewController, OnScreenWidg
     private var hasSavedSinceLastWidgetReload = false
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        // Moonbum: AppDelegate låser retningen per skjerm på iPhone Duo (ytre skjerm bare stående). Sier denne «bare
+        // liggende» der, har de ingen felles retning, og UIKit krasjer når redigeringen åpnes.
+        if PublicUtils.isFoldableIPhone { return .all }
         let dataMan = DataManager()
         let currentSettings = dataMan.retrieveSettings()
         if currentSettings?.unlockDisplayOrientation == true {

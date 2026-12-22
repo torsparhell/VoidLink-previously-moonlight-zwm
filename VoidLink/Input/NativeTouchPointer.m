@@ -12,6 +12,7 @@
 #import "VoidLink-Swift.h" // Moonbum: MoonbumZoom
 #endif
 #include <Limelight.h>
+#import <os/lock.h>
 
 // native touch pointer ojbect that stores & manipulates touch coordinates
 
@@ -22,6 +23,7 @@ static CGFloat fixedResetCoordX;
 static CGFloat fixedResetCoordY;
 static StreamView* streamView;
 static CGRect moonbumVideoRect; // Tor (Moonbum): selve bildet, satt fra hovedtråden
+static os_unfair_lock moonbumVideoRectLock = OS_UNFAIR_LOCK_INIT; // leses på berøringskøen
 
 @implementation NativeTouchPointer{
 }
@@ -68,7 +70,9 @@ static CGRect moonbumVideoRect; // Tor (Moonbum): selve bildet, satt fra hovedtr
     // Tor (Moonbum): hold pekeren innenfor bildet, som en mus mot skjermkanten.
     // Rettet 18.12.2026: holdes innenfor selve bildet, ikke hele streamView med svarte felt. PC-en stopper
     // pekeren ved bildekanten, så pekeren her gikk videre ut i det svarte og lå foran den ekte på vei tilbake.
+    os_unfair_lock_lock(&moonbumVideoRectLock);
     CGRect video = moonbumVideoRect;
+    os_unfair_lock_unlock(&moonbumVideoRectLock);
     if (video.size.width > 1 && video.size.height > 1) {
         _latestRelativePoint.x = MIN(MAX(_latestRelativePoint.x, CGRectGetMinX(video)), CGRectGetMaxX(video) - 1.0f);
         _latestRelativePoint.y = MIN(MAX(_latestRelativePoint.y, CGRectGetMinY(video)), CGRectGetMaxY(video) - 1.0f);
@@ -100,7 +104,9 @@ static CGRect moonbumVideoRect; // Tor (Moonbum): selve bildet, satt fra hovedtr
 }
 
 + (void)moonbumSetVideoRect:(CGRect)rect {
+    os_unfair_lock_lock(&moonbumVideoRectLock);
     moonbumVideoRect = rect;
+    os_unfair_lock_unlock(&moonbumVideoRectLock);
 }
 
 + (void)cleanUpContext {

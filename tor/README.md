@@ -3,7 +3,7 @@
 Grenen `tor` er Tors egne endringer oppå VoidLink (grenen `Integration` i hovedprosjektet TrueZhuangJia/VoidLink-previously-moonlight-zwm).
 
 ## Slik henter vi oppdateringer fra VoidLink
-1. Hent `Integration` fra hovedprosjektet og flett den inn i `tor`.
+1. Hent `Integration` fra hovedprosjektet (git: github.com/TrueZhuangJia/moonlight-ios-NativeMultiTouchPassthrough – det nye navnet svarer ikke, 22.12.2026) og flett den inn i `tor`.
 2. Løs eventuelle konflikter (hold Tors endringer små, så blir det få).
 3. Pek `voidlink-ios/KILDE` i repoet torsparhell/kal-pdabl66y til den nye committen. Da bygges appen og sendes til TestFlight.
 
@@ -28,6 +28,8 @@ Bundle-ID: `no.sparhell.moonbum`, navn på hjemskjermen: «Moonbum».
 
 - **Løft-knapp (18.12.2026):** under zoom-knappen. Legger bildet helt øverst, så det svarte feltet under blir ledig styreflate (som omvendt reachability). Virker innzoomet og uten zoom (da via VoidLinks «stående posisjon»). Huskes. (`MoonbumZoom.swift`)
 - **Knipe-zoom (18.12.2026):** to fingre zoomer gradvis mellom 1× og 4×, dempet (mye knip gir lite zoom). Zoom-knappen går tilbake til siste knip. (`MoonbumZoom.swift`)
+
+- **Feilrettinger 22.12.2026 (0.1.22, ikke prøvd på telefonen):** bildet følger pekeren også når VoidLink har lagt inn zoomen fra profilen; «Start innzoomet» av blir fulgt; knip helt ut ødelegger ikke zoom-knappen; bitraten blir ikke stående på 0,5 Mbit/s når svaret fra PC-en går tapt; 120 fps vises som 120 selv om VoidLinks egen innstilling er lavere; startskjermen virker etter at iOS har laget vinduet på nytt. Fra VoidLink: strømmen kommer tilbake etter bakgrunn med «Legacy»/«Off» (6c89154c), krasj med penn (b0964a66). Fra Moonlight: `tor/patches/02-feilrettinger-fra-moonlight.patch`.
 
 ## Ønskeliste (ikke laget ennå)
 - PiP også med Metal.

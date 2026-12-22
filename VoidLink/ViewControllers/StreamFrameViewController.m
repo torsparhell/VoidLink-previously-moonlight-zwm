@@ -1139,6 +1139,11 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
     if ([_settings.renderingBackend intValue] == RENDER_METAL) {
         // Metal view for video
         Log(LOG_I, @"StreamFrameViewController creating MetalViewController");
+        // Moonbum: bildefrekvensen velges på startskjermen (streamConfig). Er den høyere enn VoidLinks egen innstilling,
+        // holdt Metal igjen bildene til den lave. Bare i minnet, lagres ikke.
+        if (self.streamConfig.frameRate > self->_settings.framerate.intValue) {
+            self->_settings.framerate = @(self.streamConfig.frameRate);
+        }
         self.metalViewController = [[MetalViewController alloc] initWithFrame:self.view.bounds
                                                                     framerate:[self->_settings.framerate floatValue]
                                                                      settings:self->_settings
@@ -1337,6 +1342,9 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
         }
         [self restoreMagnifierStreamViewWithOffset:streamViewOffset scale:profile.streamViewScale animated:YES];
         [self setMagnifierViewportInteractionEnabled:profile.touchMode == TouchModeAbsolute && !self->_settings.passthroughGestures];
+#if !TARGET_OS_TV
+        [MoonbumZoom profileRestored]; // Moonbum: Tors zoomvalg gjelder, ikke zoomen i profilen
+#endif
     });
 }
 
@@ -1400,6 +1408,7 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
         Log(LOG_I, @"Updating StreamView aspect ratio to %.4f", aspectRatio);
         _streamView.streamAspectRatio = aspectRatio;
         [self applyRestingStreamViewOffsetIfAtRest];
+        [self bringFloatingKeyboardButtonToFront]; // Moonbum: pekeren holdes innenfor det nye bildet, ikke det gamle
     }
 }
 
@@ -2642,6 +2651,9 @@ static NSString *MoonbumMbit(int kbps) {
                 [self reConfigStreamViewRealtimeAndReloadSettings:YES reloadOnscreenWidgets:NO];
                 [self updateMagnifierViewportMetrics];
                 [self resetMagnifierStreamViewWithAnimated:NO];
+#if !TARGET_OS_TV
+                [MoonbumZoom screenChanged]; // Moonbum: zoom riktig for den nye skjermen (profileRestored kommer etter)
+#endif
             }];
             [CATransaction commit];
         });

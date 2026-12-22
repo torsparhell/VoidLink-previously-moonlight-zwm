@@ -1,0 +1,121 @@
+Fire små feilrettinger fra moonlight-stream/moonlight-common-c (GPL-3.0, Cameron Gutman og Chris), hentet 22.12.2026.
+VoidLinks utgave av kjernen er fra før disse. Fjern fila når VoidLink har tatt dem inn selv.
+  970b072  bruk etter frigjøring av kontrollerpakker (krasj når økten slutter eller køen er full)
+  be43885  et halvt nøkkelbilde som mistes: be om et nytt, ellers blir bildet stående ødelagt
+  d85371c  tap av neste bilde ble ikke meldt til PC-en etter tap over flere blokker
+  41cedb8  bare PC-en vi er koblet til kan avslutte strømmen (en fremmed 12-bytes pakke var nok)
+
+diff --git a/moonlight-common/moonlight-common-c/src/ControlStream.c b/moonlight-common/moonlight-common-c/src/ControlStream.c
+index 12ebf72..d3144f1 100644
+--- a/moonlight-common/moonlight-common-c/src/ControlStream.c
++++ b/moonlight-common/moonlight-common-c/src/ControlStream.c
+@@ -1142,6 +1142,20 @@ static int ignoreDisconnectIntercept(ENetHost* host, ENetEvent* event) {
+     if (host->receivedDataLength == sizeof(ENetProtocolHeader) + sizeof(ENetProtocolDisconnect)) {
+         ENetProtocolHeader* protoHeader = (ENetProtocolHeader*)host->receivedData;
+         ENetProtocolDisconnect* disconnect = (ENetProtocolDisconnect*)(protoHeader + 1);
++        enet_uint16 peerID = ENET_NET_TO_HOST_16(protoHeader->peerID);
++        enet_uint8 sessionID = (peerID & ENET_PROTOCOL_HEADER_SESSION_MASK) >> ENET_PROTOCOL_HEADER_SESSION_SHIFT;
++
++        peerID &= ~(ENET_PROTOCOL_HEADER_FLAG_MASK | ENET_PROTOCOL_HEADER_SESSION_MASK);
++
++        // This runs before ENet validates the packet at all, so only act on disconnects
++        // that are addressed to our peer and come from the address we're talking to.
++        // Anything else is left for ENet's own processing.
++        if (peer == NULL ||
++            peerID != peer->incomingPeerID ||
++            sessionID != peer->incomingSessionID ||
++            !enet_address_equal(&host->receivedPeerAddress, &peer->address)) {
++            return 0;
++        }
+ 
+         if ((disconnect->header.command & ENET_PROTOCOL_COMMAND_MASK) == ENET_PROTOCOL_COMMAND_DISCONNECT) {
+             Limelog("ENet disconnect event pending\n");
+diff --git a/moonlight-common/moonlight-common-c/src/InputStream.c b/moonlight-common/moonlight-common-c/src/InputStream.c
+index 0aa2845..9eb66b6 100644
+--- a/moonlight-common/moonlight-common-c/src/InputStream.c
++++ b/moonlight-common/moonlight-common-c/src/InputStream.c
+@@ -129,6 +129,7 @@ int initializeInputStream(void) {
+     // Start with the virtual mouse centered
+     absCurrentPosX = absCurrentPosY = 0.5f;
+ 
++    memset(currentQueuedControllerPacket, 0, sizeof(currentQueuedControllerPacket));
+     memset(currentGamepadSensorState, 0, sizeof(currentGamepadSensorState));
+     memset(&currentRelativeMouseState, 0, sizeof(currentRelativeMouseState));
+     memset(&currentAbsoluteMouseState, 0, sizeof(currentAbsoluteMouseState));
+@@ -165,6 +166,7 @@ void destroyInputStream(void) {
+         entry = nextEntry;
+     }
+ 
++    memset(currentQueuedControllerPacket, 0, sizeof(currentQueuedControllerPacket));
+     PltDeleteMutex(&batchedInputMutex);
+ }
+ 
+@@ -1215,6 +1217,13 @@ static int sendControllerEventInternal(short controllerNumber, short activeGamep
+         if (err != LBQ_SUCCESS) {
+             LC_ASSERT(err == LBQ_BOUND_EXCEEDED);
+             Limelog("Input queue reached maximum size limit\n");
++
++            PltLockMutex(&batchedInputMutex);
++            if (currentQueuedControllerPacket[controllerNumber] == holder) {
++                currentQueuedControllerPacket[controllerNumber] = NULL;
++            }
++            PltUnlockMutex(&batchedInputMutex);
++
+             freePacketHolder(holder);
+         }
+     }
+diff --git a/moonlight-common/moonlight-common-c/src/RtpVideoQueue.c b/moonlight-common/moonlight-common-c/src/RtpVideoQueue.c
+index e1f156e..a4da602 100644
+--- a/moonlight-common/moonlight-common-c/src/RtpVideoQueue.c
++++ b/moonlight-common/moonlight-common-c/src/RtpVideoQueue.c
+@@ -628,11 +628,13 @@ int RtpvAddPacket(PRTP_VIDEO_QUEUE queue, PRTP_PACKET packet, int length, PRTPV_
+                     // Notify the host of the loss of this frame
+                     if (!queue->reportedLostFrame) {
+                         notifyFrameLost(queue->currentFrameNumber, false);
+-                        queue->reportedLostFrame = true;
+                     }
+ 
++                    // NB: We reset reportedLostFrame here because we don't want to suppress
++                    // the reporting of the _next_ frame if it's lost.
+                     queue->currentFrameNumber++;
+                     queue->multiFecCurrentBlockNumber = 0;
++                    queue->reportedLostFrame = false;
+                     return RTPF_RET_REJECTED;
+                 }
+             }
+@@ -663,13 +665,16 @@ int RtpvAddPacket(PRTP_VIDEO_QUEUE queue, PRTP_PACKET packet, int length, PRTPV_
+ 
+             // Notify the host of the loss of this frame
+             if (!queue->reportedLostFrame) {
+-                notifyFrameLost(queue->currentFrameNumber, false);
+-                queue->reportedLostFrame = true;
++                notifyFrameLost(nvPacket->frameIndex, false);
+             }
+ 
+             // We dropped a block of this frame, so we must skip to the next one.
++            //
++            // NB: We reset reportedLostFrame here because we don't want to suppress
++            // the reporting of the _next_ frame if it's lost.
+             queue->currentFrameNumber = nvPacket->frameIndex + 1;
+             queue->multiFecCurrentBlockNumber = 0;
++            queue->reportedLostFrame = false;
+             return RTPF_RET_REJECTED;
+         }
+ 
+diff --git a/moonlight-common/moonlight-common-c/src/VideoDepacketizer.c b/moonlight-common/moonlight-common-c/src/VideoDepacketizer.c
+index 40f561a..f22f101 100644
+--- a/moonlight-common/moonlight-common-c/src/VideoDepacketizer.c
++++ b/moonlight-common/moonlight-common-c/src/VideoDepacketizer.c
+@@ -104,9 +104,10 @@ static void dropFrameState(void) {
+     // We're dropping frame state now
+     dropStatePending = false;
+ 
+-    if (strictIdrFrameWait || !idrFrameProcessed || waitingForIdrFrame) {
++    if (strictIdrFrameWait || !idrFrameProcessed || waitingForIdrFrame || (nalChainHead && frameType == FRAME_TYPE_IDR)) {
+         // We'll need an IDR frame now if we're in non-RFI mode, if we've never
+-        // received an IDR frame, or if we explicitly need an IDR frame.
++        // received an IDR frame, if we explicitly need an IDR frame, or if we
++        // just dropped a partially processed IDR frame.
+         waitingForIdrFrame = true;
+     }
+     else {

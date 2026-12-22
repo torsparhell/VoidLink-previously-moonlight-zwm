@@ -542,7 +542,9 @@ static NSMutableSet* hostList;
     
     // [self.collectionView removeFromSuperview]; // necessary for new scroll host view reloading mechanism
     self.hostCollectionVC.view.hidden = NO;
+#if !TARGET_OS_TV
     moonbumHomeVC.view.hidden = NO; // Moonbum
+#endif
     if (![self isStreaming]) {
         [self.hostCollectionVC refreshVisibleHostCards];
     }
@@ -3477,13 +3479,21 @@ static NSMutableSet* hostList;
 - (void)moonbumInstallHome {
     self.hostCollectionVC.view.alpha = 0;
     self.hostCollectionVC.view.userInteractionEnabled = NO;
+    if (moonbumHomeVC != nil && moonbumHomeVC.parentViewController != self) {
+        // iOS kan koble fra vinduet i bakgrunnen og lage hovedskjermen på nytt mens appen lever. Knappene i den
+        // gamle startskjermen peker på den gamle hovedskjermen (weakSelf er nil): tom PC-liste og død Start-knapp.
+        [moonbumHomeVC willMoveToParentViewController:nil];
+        [moonbumHomeVC.viewIfLoaded removeFromSuperview];
+        [moonbumHomeVC removeFromParentViewController];
+        moonbumHomeVC = nil;
+    }
     if (moonbumHomeVC == nil) {
         __weak typeof(self) weakSelf = self;
         moonbumHomeVC = [MoonbumHome makeViewControllerWithHosts:^NSArray * _Nonnull{
             NSArray *items = [weakSelf.hostCollectionVC.items copy];
             return items ?: @[];
         } start:^(TemporaryHost * _Nonnull host) {
-            [weakSelf launchButtonTappedForHost:host];
+            [weakSelf moonbumStartHost:host];
         } wake:^(TemporaryHost * _Nonnull host) {
             [weakSelf wakeupButtonTappedForHost:host];
         } pair:^(TemporaryHost * _Nonnull host) {
@@ -3491,9 +3501,6 @@ static NSMutableSet* hostList;
         }];
     }
     if (moonbumHomeVC.parentViewController != self) {
-        [moonbumHomeVC willMoveToParentViewController:nil];
-        [moonbumHomeVC.view removeFromSuperview];
-        [moonbumHomeVC removeFromParentViewController];
         [self addChildViewController:moonbumHomeVC];
         moonbumHomeVC.view.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:moonbumHomeVC.view];
@@ -3509,6 +3516,18 @@ static NSMutableSet* hostList;
     }
     [self.view bringSubviewToFront:moonbumHomeVC.view];
     moonbumHomeVC.view.hidden = _enteredAppView;
+}
+
+- (void)moonbumStartHost:(TemporaryHost *)host {
+    if (host.appList.count == 0 && host.state == StateOnline && host.pairState == PairStatePaired
+        && !self.revealViewController.isStreaming) {
+        // Programlista ble ikke hentet da maskinen ble paret (nettet glapp). Da gjorde Start ingenting, uten beskjed.
+        // Hent den nå (VoidLinks egen henting, som også viser feilen); neste trykk starter.
+        _selectedHost = host;
+        [self alreadyPaired];
+        return;
+    }
+    [self launchButtonTappedForHost:host];
 }
 
 - (UIBarButtonItem *)moonbumMoreButton {

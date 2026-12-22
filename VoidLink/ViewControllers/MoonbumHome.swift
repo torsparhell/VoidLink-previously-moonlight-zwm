@@ -168,9 +168,17 @@ final class MoonbumHomeModel: ObservableObject {
 
     private func save(_ key: String, _ value: Int) { UserDefaults.standard.set(value, forKey: key) }
 
+    private var lastSignature: [String]?
+
     func refresh() {
-        hosts = hostsProvider()
-        tick &+= 1   // tilstanden (online/offline) ligger i vertsobjektene og endres uten at lista endres
+        // Tilstanden (online/offline) ligger i vertsobjektene og endres uten at lista endres. Tegn bare på nytt når
+        // noe er endret – timeren går også mens strømmen går, og en åpen meny skal ikke bygges om hvert 1,5. sekund.
+        let new = hostsProvider()
+        let signature = new.map { "\($0.uuid ?? "")|\($0.name ?? "")|\($0.state.rawValue)|\($0.pairState.rawValue)" }
+        guard signature != lastSignature || !new.elementsEqual(hosts, by: { $0 === $1 }) else { return }
+        lastSignature = signature
+        hosts = new
+        tick &+= 1
     }
 
     var visibleHosts: [TemporaryHost] { hosts.filter { !hidden.contains($0.name ?? "") } }

@@ -54,6 +54,9 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
     /// og valget huskes når han bytter app og kommer tilbake.
     private static var wantsZoom = MoonbumHome.startZoomed
     private static var reZoomPending = false
+    /// Zoomen Moonbum sist satte på denne skjermen. VoidLinks profil lagrer også en zoom (hver gang du bytter app)
+    /// og legger den inn igjen bak ryggen vår; da er det denne som gjelder (profileRestored).
+    private static var lastScale: CGFloat?
     /// Når den ekte pekerposisjonen sist ble meldt (fra NativeTouchPointer).
     private static var lastPointerUpdate: CFTimeInterval = 0
     private static var lastPointer: CGPoint?
@@ -104,7 +107,8 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
     /// Legger knappen i strømvinduet (og holder den øverst). Kalles fra StreamFrameViewController ved hver layout.
     @objc static func attach(to view: UIView, streamView: StreamView?) {
         // Ny strøm: start alltid innzoomet.
-        if let sv = streamView, sv !== self.streamView { wantsZoom = MoonbumHome.startZoomed; isZoomed = false; cursor = nil; lastPointer = nil; hasRealPointer = false }
+        if let sv = streamView, sv !== self.streamView { wantsZoom = MoonbumHome.startZoomed; isZoomed = false; cursor = nil; lastPointer = nil; hasRealPointer = false; lastFinger = nil; lastScale = nil
+            DispatchQueue.main.async { profileRestored() } }
         self.streamView = streamView
         let button = self.button ?? makeButton()
         if button.superview !== view {
@@ -200,6 +204,31 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
             setZoomed(true)
         }
     }
+
+    /// VoidLink har nettopp lagt inn zoomen som er lagret i profilen (oppstart, appbytte, innstillinger lukket).
+    /// Den trenger ikke være den Tor har valgt: med lagret 2× ble bildet stående innzoomet mens `isZoomed` var
+    /// false, så bildet ikke fulgte pekeren, og «Start innzoomet» av ble ikke fulgt. Rett opp så snart den er på plass.
+    @objc static func profileRestored() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            guard let scroll = scrollView, videoRect.width > 1, videoRect.height > 1 else { return }
+            if let p = pinch, p.state == .began || p.state == .changed { return }   // Tor kniper nå
+            let scale = scroll.zoomScale
+            if wantsZoom {
+                if abs(scale - (lastScale ?? targetScale)) > 0.02 {
+                    setZoomed(true, scale: lastScale)
+                } else if !isZoomed {
+                    isZoomed = true
+                    updateIcon()
+                    updateLiftMask()
+                }
+            } else if scale > 1.02 {
+                setZoomed(false)
+            }
+        }
+    }
+
+    /// Byttet skjerm eller retning: zoomen fra forrige skjerm passer ikke (ytre skjerm fylles med mer enn 2×).
+    @objc static func screenChanged() { lastScale = nil }
 
     private static func makeDebugLabel() -> UILabel {
         let label = UILabel()
@@ -299,6 +328,7 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
             scale = liftMinScale
             vc.moonbumRestoreMagnifier(offset: scroll.contentOffset, scale: scale, animated: false)
         }
+        lastScale = scale
         var offset = scroll.contentOffset
         if wantsLift, let sv = streamView {
             let pictureTop = sv.convert(videoRect, to: scroll).minY - offset.y
@@ -383,12 +413,16 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
             let zoomed = scroll.zoomScale > 1.02
             if zoomed != isZoomed { isZoomed = zoomed; updateIcon() }
             wantsZoom = zoomed
-            if zoomed { userScale = scroll.zoomScale }
             updateLiftMask()
         case .ended, .cancelled, .failed:
             if scroll.zoomScale < 1.05 {
+                // Knepet helt ut. Husk zoomen fra før – ellers ble «siste knip» 1,03×, og zoom-knappen
+                // (og neste strøm) zoomet inn uten at det syntes.
                 wantsZoom = false
                 setZoomed(false)
+            } else {
+                userScale = scroll.zoomScale
+                lastScale = scroll.zoomScale
             }
             updateLiftMask()
         default:
@@ -424,12 +458,13 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
         return wantsLift ? max(scale, liftMinScale) : scale
     }
 
-    private static func setZoomed(_ zoomed: Bool) {
+    private static func setZoomed(_ zoomed: Bool, scale: CGFloat? = nil) {
         isZoomed = zoomed
         updateIcon()
         guard let streamView = streamView, let scroll = scrollView else { return }
         if zoomed {
-            let zoomScale = targetScale
+            let zoomScale = scale ?? targetScale
+            lastScale = zoomScale
             let anchor = cursor ?? CGPoint(x: videoRect.midX, y: videoRect.midY)
             // Gå via VoidLinks egen forstørrelse, ellers setter VoidLink zoomen tilbake til 1× ved neste layout.
             let vc = StreamFrameViewController.sharedInstance()

@@ -17,6 +17,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include <Limelight.h>
 #include <stdatomic.h>
+#include <errno.h>
 
 // Regulator-innstillinger (bevisst forsiktige: heller litt for lav enn hakking).
 static const double kTickSeconds          = 1.0;   // én måling per sekund (VoidLink lager 1 s statistikkvinduer)
@@ -33,8 +34,18 @@ static const double kRaiseFactor          = 1.20;  // øk med 20 % om gangen
 static const double kMaxRaiseWaitSeconds  = 60.0;  // feilet en økning, vent lenger neste gang (inntil 60 s)
 static const int    kFloorKbps            = 500;   // aldri lavere enn 0,5 Mbit/s (på ledningen) – Tor 16.12: må under 2 Mbit/s
 
+static const double kRetrySeconds         = 3.0;   // PC-en svarte ikke på en endring: send den på nytt etter så lenge
+static const double kCapsRetrySeconds     = 10.0;  // PC-en svarte ikke på om den kan endre bitrate: spør igjen
+static const double kPendingPoorMaxAge    = 15.0;  // «dårlig forbindelse» eldre enn dette kutter ikke lenger av seg selv
+static const int    kFloorTicksForNewRtt  = 30;    // høy ping uten tap så lenge på gulvet: pingen er bare slik nå
+
 NSString *const MoonbumPoorConnectionNotification = @"MoonbumPoorConnectionNotification";
 NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotification";
+
+// PC-en svarte ikke (tidsavbrudd, brudd, nett borte) – ikke det samme som at den sa nei.
+static BOOL MoonbumNoAnswer(HttpResponse *resp) {
+    return resp.statusCode < 0 || resp.statusCode == EHOSTDOWN;
+}
 
 @implementation MoonbumBitrate {
     StreamConfiguration *_config;
@@ -48,6 +59,10 @@ NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotif
     BOOL _capsChecked;     // har spurt PC-en om den kan endre bitrate
     BOOL _denied;          // PC-en sa nei (mangler «View stream» i Vibepollo)
     BOOL _pendingPoor;     // dårlig forbindelse kom før PC-en hadde svart
+    CFTimeInterval _pendingPoorTime;
+    int _unconfirmedKbps;  // sendt, men uten svar: vi vet ikke om PC-en byttet (0 = ingen)
+    BOOL _unconfirmedPoor;
+    int _floorRttTicks;
     id _poorObserver;
     int _ceilingKbps;      // bitraten Tor har valgt i innstillingene (taket)
     int _currentKbps;      // bitraten vi sist ba om (på ledningen)
@@ -135,6 +150,17 @@ NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotif
                               deadline:dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC)];
     if ([self isStopped]) return;
 
+    // Uten svar vet vi ingenting (typisk når nettet er dårlig fra start). Før ble det tolket som
+    // «kan ikke endre bitrate», og bitraten sto fast resten av økten. Spør igjen i stedet.
+    if (MoonbumNoAnswer(resp)) {
+        Log(LOG_W, @"Moonbum bitrate: PC-en svarte ikke (%ld) – spør igjen", (long)resp.statusCode);
+        __weak MoonbumBitrate *weakRetry = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kCapsRetrySeconds * NSEC_PER_SEC)), _queue, ^{
+            [weakRetry checkCapabilitiesAndRun];
+        });
+        return;
+    }
+
     BOOL supported = NO;
     if (resp.data.length > 0) {
         id json = [NSJSONSerialization JSONObjectWithData:resp.data options:0 error:nil];
@@ -171,7 +197,7 @@ NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotif
 
     if (_pendingPoor) {
         _pendingPoor = NO;
-        [self poorConnection];
+        if (CACurrentMediaTime() - _pendingPoorTime <= kPendingPoorMaxAge) [self poorConnection];
     }
 }
 
@@ -183,13 +209,14 @@ NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotif
     if ([self isStopped]) return;
     if (!_capsChecked) {
         _pendingPoor = YES; // PC-en har ikke svart ennå – gjør det når den har
+        _pendingPoorTime = CACurrentMediaTime();
         return;
     }
     if (!_supported) {
         [self postKbps:_currentKbps status:(_denied ? @"denied" : @"unsupported") poor:YES];
         return;
     }
-    if (_currentKbps <= kFloorKbps) {
+    if (_currentKbps <= kFloorKbps && _unconfirmedKbps == 0) {
         [self postKbps:_currentKbps status:@"ok" poor:YES]; // allerede nede – vis det likevel
         return;
     }
@@ -198,7 +225,7 @@ NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotif
         _raiseWait = MIN(_raiseWait * 2, kMaxRaiseWaitSeconds);
     }
     Log(LOG_I, @"Moonbum bitrate: dårlig forbindelse – kutter %d → %d kbps", _currentKbps, kFloorKbps);
-    [self applyKbps:kFloorKbps now:now poor:YES];
+    [self applyKbps:kFloorKbps now:now poor:YES retry:NO];
     _badStreak = 0;
     _goodStreak = 0;
 }
@@ -214,6 +241,16 @@ NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotif
 
 - (void)tick {
     if ([self isStopped] || !_supported) return;
+    // Forrige endring fikk ikke svar. Da kan PC-en stå på en annen bitrate enn vi tror: ble et kutt
+    // utført uten at svaret kom fram, sto bildet på 0,5 Mbit/s resten av økten, fordi vi trodde vi lå på taket.
+    if (_unconfirmedKbps > 0) {
+        CFTimeInterval retryNow = CACurrentMediaTime();
+        if (retryNow - _lastChange >= kRetrySeconds) {
+            [self applyKbps:_unconfirmedKbps now:retryNow poor:_unconfirmedPoor retry:YES];
+        }
+        return;
+    }
+
     Connection *connection = _connection;
     if (!connection) return;
 
@@ -231,6 +268,18 @@ NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotif
         // Køer som fylles viser seg som økende ping før bildene faller ut.
         uint32_t limit = MAX(_baselineRtt * 2, _baselineRtt + 60);
         rttBad = rtt > limit;
+    }
+
+    // Bytter telefonen nett (wifi → mobil) midt i strømmen, blir pingen høyere for godt. Da ble den gamle, lave
+    // pingen brukt som fasit og bitraten holdt på gulvet. På gulvet er det ikke vi som fyller køen: godta ny ping.
+    if (rttBad && loss < kGoodLoss && _currentKbps <= kFloorKbps) {
+        if (++_floorRttTicks >= kFloorTicksForNewRtt) {
+            Log(LOG_I, @"Moonbum bitrate: ny normal ping %u ms (var %u)", rtt, _baselineRtt);
+            _baselineRtt = rtt;
+            _floorRttTicks = 0;
+        }
+    } else {
+        _floorRttTicks = 0;
     }
 
     BOOL severe = loss >= kSevereLoss;
@@ -252,7 +301,7 @@ NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotif
         int target = (int)(_currentKbps * (severe ? kSevereLowerFactor : kLowerFactor));
         target = MAX(target, kFloorKbps);
         Log(LOG_I, @"Moonbum bitrate: senker %d → %d kbps (tap %.0f %%, ping %u ms)", _currentKbps, target, loss * 100, rtt);
-        [self applyKbps:target now:now poor:NO];
+        [self applyKbps:target now:now poor:NO retry:NO];
         _badStreak = 0;
         return;
     }
@@ -261,7 +310,7 @@ NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotif
     if (_goodStreak >= _raiseWait && now - _lastChange >= _raiseWait && _currentKbps < _ceilingKbps) {
         int target = MIN((int)(_currentKbps * kRaiseFactor), _ceilingKbps);
         Log(LOG_I, @"Moonbum bitrate: øker %d → %d kbps", _currentKbps, target);
-        [self applyKbps:target now:now poor:NO];
+        [self applyKbps:target now:now poor:NO retry:NO];
         _lastRaise = now;
         _goodStreak = 0;
         // Holder økningen i et halvt minutt, går ventetiden sakte ned igjen.
@@ -269,7 +318,7 @@ NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotif
     }
 }
 
-- (void)applyKbps:(int)wireKbps now:(CFTimeInterval)now poor:(BOOL)poor {
+- (void)applyKbps:(int)wireKbps now:(CFTimeInterval)now poor:(BOOL)poor retry:(BOOL)retry {
     // Vibepollo setter tallet rett på koderen. Trekk fra plass til lyd,
     // pakkehoder og feilretting, som PC-en gjør selv ved oppstart.
     // Ved lave bitrater er fast fradrag på 500 kbps for mye: bruk høyst en fjerdedel.
@@ -283,6 +332,17 @@ NSString *const MoonbumBitrateChangedNotification = @"MoonbumBitrateChangedNotif
     [_hMan executeRequestSynchronously:[HttpRequest requestForResponse:resp withUrlRequest:req]
                               deadline:dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC)];
     if ([self isStopped]) return;
+
+    if (MoonbumNoAnswer(resp)) {
+        // Vet ikke om PC-en fikk den. Send på nytt til den svarer – men aldri en økning på et nett som ikke svarer.
+        _unconfirmedKbps = MIN(wireKbps, _currentKbps);
+        _unconfirmedPoor = poor;
+        _lastChange = CACurrentMediaTime();
+        Log(LOG_W, @"Moonbum bitrate: fikk ikke svar på %d kbps (%ld)", wireKbps, (long)resp.statusCode);
+        if (poor && !retry) [self postKbps:_currentKbps status:@"failed" poor:YES];
+        return;
+    }
+    _unconfirmedKbps = 0;
 
     _lastChange = now;
     if (resp.statusCode == 200) {
