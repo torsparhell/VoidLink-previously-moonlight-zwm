@@ -31,6 +31,9 @@ Bundle-ID: `no.sparhell.moonbum`, navn på hjemskjermen: «Moonbum».
 
 - **Feilrettinger 22.12.2026 (0.1.22, ikke prøvd på telefonen):** bildet følger pekeren også når VoidLink har lagt inn zoomen fra profilen; «Start innzoomet» av blir fulgt; knip helt ut ødelegger ikke zoom-knappen; bitraten blir ikke stående på 0,5 Mbit/s når svaret fra PC-en går tapt; 120 fps vises som 120 selv om VoidLinks egen innstilling er lavere; startskjermen virker etter at iOS har laget vinduet på nytt. Fra VoidLink: strømmen kommer tilbake etter bakgrunn med «Legacy»/«Off» (6c89154c), krasj med penn (b0964a66). Fra Moonlight: `tor/patches/02-feilrettinger-fra-moonlight.patch`.
 
+- **Bildet følger museflaten (0.1.23, 22.12.2026, ikke prøvd på telefonen):** museflaten («MOUSEPAD») i profilen sender relative musebevegelser utenom `NativeTouchPointer`. Bildet fulgte da fingeren med fast faktor 1,5, mens PC-en flyttet pekeren lenger. Nå flyttes bildet like langt som det som ble sendt (`MoonbumZoom.mouseSent`). Første bevegelse i hver strøm legger pekeren midt i det synlige, fordi PC-en ikke forteller hvor den er. Krever at museakselerasjonen i Windows er av: `visning/musaks/` i kal-pdabl66y.
+- **Vern mot ødelagte pakker (0.1.23):** `tor/patches/03`–`06`, fra moonlight-common-c. Hver fil sier hva den gjør. Fjern dem når VoidLink har tatt dem inn selv.
+
 ## Ønskeliste (ikke laget ennå)
 - PiP også med Metal.
 - iPhone Duo: riktig oppløsning på begge skjermene, og halv skjerm i Split View.

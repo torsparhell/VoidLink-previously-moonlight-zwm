@@ -65,6 +65,8 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
     /// Der cursoren sist var (der du sist rørte), i streamView-koordinater uten zoom.
     private static var cursor: CGPoint?
     private static var lastFinger: CGPoint?
+    /// Musepekeren på PC-en, regnet ut fra det museflaten i profilen har sendt (streamView uten zoom).
+    private static var mousePoint: CGPoint?
     /// Hvor mye bildet glir per punkt du drar. Pekeren går 50 % raskere enn fingeren
     /// (MoonbumPointerVelocity), så bildet glir like mye raskere for å holde følge.
     private static let followFactor: CGFloat = 1.5
@@ -107,7 +109,7 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
     /// Legger knappen i strømvinduet (og holder den øverst). Kalles fra StreamFrameViewController ved hver layout.
     @objc static func attach(to view: UIView, streamView: StreamView?) {
         // Ny strøm: start alltid innzoomet.
-        if let sv = streamView, sv !== self.streamView { wantsZoom = MoonbumHome.startZoomed; isZoomed = false; cursor = nil; lastPointer = nil; hasRealPointer = false; lastFinger = nil; lastScale = nil
+        if let sv = streamView, sv !== self.streamView { wantsZoom = MoonbumHome.startZoomed; isZoomed = false; cursor = nil; lastPointer = nil; hasRealPointer = false; lastFinger = nil; mousePoint = nil; lastScale = nil
             DispatchQueue.main.async { profileRestored() } }
         self.streamView = streamView
         let button = self.button ?? makeButton()
@@ -511,6 +513,7 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
     @objc static func cursorMoved(from: CGPoint, to point: CGPoint) {
         lastPointer = point
         cursor = point
+        mousePoint = point
         lastPointerUpdate = CACurrentMediaTime()
         hasRealPointer = true
         cursorCount += 1
@@ -531,6 +534,45 @@ private final class MoonbumGestureDelegate: NSObject, UIGestureRecognizerDelegat
             panCount += 1
         }
         updateDebug(String(format: "x%.0f o%.0f", point.x, scroll.contentOffset.x))
+    }
+
+    /// Museflaten («MOUSEPAD», dekker nesten hele skjermen i standardprofilen) har sendt (dx, dy) musepunkter til PC-en.
+    /// Den går utenom NativeTouchPointer, så bildet fulgte før bare fingeren med fast faktor 1,5. PC-en flytter pekeren
+    /// 1,7 × følsomheten (2,15) = 3,7 piksler per punkt, så bildet kom etter selv uten akselerasjon i Windows (22.12.2026).
+    /// Nå flyttes bildet nøyaktig så langt som det som ble sendt. Da må ett musepunkt være én piksel på PC-en:
+    /// akselerasjonen av (visning/musaks) og pekerfarten i Windows på midten.
+    static func mouseSent(dx: Int, dy: Int) {
+        guard dx != 0 || dy != 0 else { return }
+        DispatchQueue.main.async {
+            guard let vc = StreamFrameViewController.sharedInstance(), let streamView = streamView else { return }
+            let video = videoRect
+            let width = vc.moonbumStreamWidth()
+            guard video.width > 1, video.height > 1, width > 1 else { return }
+            guard let from = mousePoint else {
+                placeMouse(in: video, streamView: streamView)
+                return
+            }
+            let pointsPerPixel = video.width / width
+            // PC-en stopper pekeren ved skjermkanten. Slik retter også en feil seg når du drar den helt ut.
+            let to = CGPoint(x: min(max(from.x + CGFloat(dx) * pointsPerPixel, video.minX), video.maxX),
+                             y: min(max(from.y + CGFloat(dy) * pointsPerPixel, video.minY), video.maxY))
+            cursorMoved(from: from, to: to)
+        }
+    }
+
+    /// Relative flytt sier ikke hvor pekeren er. Første gang i hver strøm settes den midt i det du ser,
+    /// ellers kunne den ligge utenfor det innzoomede bildet fra start.
+    private static func placeMouse(in video: CGRect, streamView: StreamView) {
+        var point = CGPoint(x: video.midX, y: video.midY)
+        if isZoomed, let scroll = scrollView {
+            let vp = viewport.offsetBy(dx: scroll.contentOffset.x, dy: scroll.contentOffset.y)
+            let mid = scroll.convert(CGPoint(x: vp.midX, y: vp.midY), to: streamView)
+            point = CGPoint(x: min(max(mid.x, video.minX), video.maxX), y: min(max(mid.y, video.minY), video.maxY))
+        }
+        let size: CGFloat = 10000
+        LiSendMousePositionEvent(Int16((point.x - video.minX) / video.width * size),
+                                 Int16((point.y - video.minY) / video.height * size), Int16(size), Int16(size))
+        cursorMoved(from: point, to: point)
     }
 
     /// Pekeren skal aldri havne utenfor: hold den minst 12 % fra kanten av det synlige.

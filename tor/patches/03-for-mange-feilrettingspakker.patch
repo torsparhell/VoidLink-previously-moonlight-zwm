@@ -1,0 +1,47 @@
+Fra moonlight-stream/moonlight-common-c 7e101c2 (GPL-3.0, Cameron Gutman), tilpasset VoidLinks kjerne 22.12.2026.
+Pakker som sier at bildet har over 255 deler avvises. Før ble tallet sendt rett til regnestykket, som bare tåler 255.
+
+diff --git a/moonlight-common/moonlight-common-c/src/RtpVideoQueue.c b/moonlight-common/moonlight-common-c/src/RtpVideoQueue.c
+index a4da602..f3a9a2f 100644
+--- a/moonlight-common/moonlight-common-c/src/RtpVideoQueue.c
++++ b/moonlight-common/moonlight-common-c/src/RtpVideoQueue.c
+@@ -1,6 +1,9 @@
+ #include "Limelight-internal.h"
+ #include "rswrapper.h"
+ 
++// DATA_SHARDS_MAX in nanors/rs.h, which rswrapper.h does not expose
++#define DATA_SHARDS_MAX 255
++
+ #if defined(LC_DEBUG) && !defined(LC_FUZZING)
+ // This enables FEC validation mode with a synthetic drop
+ // and recovered packet checks vs the original input. It
+@@ -600,6 +603,16 @@ int RtpvAddPacket(PRTP_VIDEO_QUEUE queue, PRTP_PACKET packet, int length, PRTPV_
+         return RTPF_RET_REJECTED;
+     }
+ 
++    uint32_t bufferDataPackets = (nvPacket->fecInfo & 0xFFC00000) >> 22;
++    uint32_t fecPercentage = (nvPacket->fecInfo & 0xFF0) >> 4;
++    uint32_t bufferParityPackets = (bufferDataPackets * fecPercentage + 99) / 100;
++    if (bufferParityPackets > 0 && bufferDataPackets + bufferParityPackets > DATA_SHARDS_MAX) {
++        Limelog("Rejecting video packet with invalid FEC shard count: %u + %u > %u\n",
++                bufferDataPackets, bufferParityPackets, DATA_SHARDS_MAX);
++        LC_ASSERT_VT(false);
++        return RTPF_RET_REJECTED;
++    }
++
+     // Reinitialize the queue if it's empty after a frame delivery or
+     // if we can't finish a frame before receiving the next one.
+     if (queue->pendingFecBlockList.count == 0 || queue->currentFrameNumber != nvPacket->frameIndex ||
+@@ -717,9 +730,9 @@ int RtpvAddPacket(PRTP_VIDEO_QUEUE queue, PRTP_PACKET packet, int length, PRTPV_
+         queue->missingPackets = 0;
+         queue->useFastQueuePath = true;
+         queue->reportedLostFrame = false;
+-        queue->bufferDataPackets = (nvPacket->fecInfo & 0xFFC00000) >> 22;
+-        queue->fecPercentage = (nvPacket->fecInfo & 0xFF0) >> 4;
+-        queue->bufferParityPackets = (queue->bufferDataPackets * queue->fecPercentage + 99) / 100;
++        queue->bufferDataPackets = bufferDataPackets;
++        queue->fecPercentage = fecPercentage;
++        queue->bufferParityPackets = bufferParityPackets;
+         queue->bufferFirstParitySequenceNumber = U16(queue->bufferLowestSequenceNumber + queue->bufferDataPackets);
+         queue->bufferHighestSequenceNumber = U16(queue->bufferFirstParitySequenceNumber + queue->bufferParityPackets - 1);
+         queue->multiFecCurrentBlockNumber = fecCurrentBlockNumber;

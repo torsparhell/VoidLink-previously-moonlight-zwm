@@ -74,6 +74,7 @@
 - (void)setMagnifierViewportInteractionEnabled:(BOOL)enabled;
 - (void)resetMagnifierStreamViewWithAnimated:(BOOL)animated;
 - (CGPoint)restingStreamViewOffset;
+- (CGFloat)moonbumStreamWidth; // Tor (Moonbum): strømmens bredde i piksler på PC-en
 - (void)restoreMagnifierStreamViewWithOffset:(CGPoint)offset scale:(CGFloat)scale animated:(BOOL)animated NS_SWIFT_NAME(moonbumRestoreMagnifier(offset:scale:animated:)); // Tor (Moonbum)
 - (void)updatePortraitStreamOffsetPercent:(CGFloat)percent NS_SWIFT_NAME(updatePortraitStreamOffset(percent:));
 - (CGFloat)portraitStreamOffsetPercent;

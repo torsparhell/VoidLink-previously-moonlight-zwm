@@ -2015,6 +2015,9 @@ import ObjectiveC.runtime
                     Int16(self.inertialScroller.vector.dx*1.7),
                     Int16(self.inertialScroller.vector.dy*1.7)
                 )
+                #if os(iOS)
+                MoonbumZoom.mouseSent(dx: Int(self.inertialScroller.vector.dx*1.7), dy: Int(self.inertialScroller.vector.dy*1.7)) // Moonbum
+                #endif
             }
         }
         
@@ -3053,7 +3056,13 @@ import ObjectiveC.runtime
                 DispatchQueue.global(qos: .userInteractive).async {
                     self.weightedDeltaX = Int(self.deltaX * 1.7 * self.sensitivityFactorX)
                     self.weightedDeltaY = Int(self.deltaY * 1.7 * self.sensitivityFactorY)
-                    if self.firstTouchMoved, !self.scrollEventSent {LiSendMouseMoveEvent(Int16(self.weightedDeltaX), Int16(self.weightedDeltaY))}
+                    if self.firstTouchMoved, !self.scrollEventSent {
+                        let (dx, dy) = (self.weightedDeltaX, self.weightedDeltaY)
+                        LiSendMouseMoveEvent(Int16(dx), Int16(dy))
+                        #if os(iOS)
+                        MoonbumZoom.mouseSent(dx: dx, dy: dy) // Moonbum: bildet følger det PC-en får
+                        #endif
+                    }
                     self.updateTouchLocation(touch: touch)
                 }
                 break
@@ -3062,7 +3071,11 @@ import ObjectiveC.runtime
                     self.weightedDeltaX = Int(self.deltaX * 1.7 * self.sensitivityFactorX)
                     self.weightedDeltaY = Int(self.deltaY * 1.7 * self.sensitivityFactorY)
                     if self.firstTouchMoved {
-                        LiSendMouseMoveEvent(Int16(self.weightedDeltaX), Int16(self.weightedDeltaY))
+                        let (dx, dy) = (self.weightedDeltaX, self.weightedDeltaY)
+                        LiSendMouseMoveEvent(Int16(dx), Int16(dy))
+                        #if os(iOS)
+                        MoonbumZoom.mouseSent(dx: dx, dy: dy) // Moonbum
+                        #endif
                         self.trackballVelocity = CGPoint(x: self.weightedDeltaX, y: self.weightedDeltaY)
                         self.stopTrackballMomentum()
                     }

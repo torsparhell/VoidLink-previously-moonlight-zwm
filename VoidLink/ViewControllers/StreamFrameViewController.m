@@ -508,6 +508,10 @@ static __weak StreamFrameViewController *VLSharedStreamFrameViewController = nil
 #endif
 }
 
+- (CGFloat)moonbumStreamWidth {
+    return self.streamConfig.width;
+}
+
 - (CGPoint)restingStreamViewOffset {
 #if TARGET_OS_TV
     return CGPointZero;
